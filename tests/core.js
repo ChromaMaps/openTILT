@@ -93,3 +93,31 @@ const malformed = core.parseGtiltOut(prn+'\n01032020 2 0 bad 0 4')
 assert.equal(malformed[1].rejected,1)
 console.log('Passed RPP scaling, checksums, resultant, paired PRN and single-axis rate checks.')
 
+const csvText = `File Type,Digital Inclinometer
+Borehole,DEMO-01
+Reading Date(m/d/y),01/02/2020,10:15:00
+Interval,0.5
+Depth Units,meters
+Reading Units,meters
+Depth,Face A+,Face A-,Face B+,Face B-
+-0.5,0.001,-0.001,0.002,-0.002
+-1.0,0.003,-0.003,0.004,-0.004`
+const csv = core.readRstCsv(csvText)
+const log = core.newMetricCsvLog(csv,csv.holeId)
+assert.equal(core.holeConst(log),12500)
+assert.equal(core.reviewSensitivity(log),false)
+const survey = core.addImported(log,csv,csv.date,csv.time,'demo.csv')
+assert.deepEqual(survey.data[0],[50,-50,100,-100])
+const reopened = core.readGtl(core.writeGtl(log))
+assert.deepEqual(reopened.surveys[0].data,survey.data)
+assert.equal(core.holeConst(reopened),12500)
+reopened.header[11]='25000'
+assert.equal(core.reviewSensitivity(reopened),true)
+assert.deepEqual(core.scaleImport(reopened,csv)[0],[100,-100,200,-200])
+assert.equal(core.holeConst(reopened),25000)
+assert.equal(core.readRpp('INSTR CONST = 25000.0\n0.5 A0 2 B0 3\nA180 -2 B180 -3').instrumentConstant,25000)
+assert.throws(()=>core.readRstCsv(csvText.replace('Reading Units,meters','Reading Units,degrees')),/metric/)
+assert.throws(()=>core.readRstCsv(csvText.replace('-1.0,','-1.5,')),/irregular/)
+assert.throws(()=>core.readRstCsv(csvText.replace('0.003,',',')),/Incomplete/)
+assert.throws(()=>core.readRstCsv(csvText.replace('Face B+','Face A+')),/face order/)
+console.log('Passed RST metric CSV, sensitivity, round-trip and validation checks.')
