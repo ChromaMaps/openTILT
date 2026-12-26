@@ -114,7 +114,7 @@
   .sumtbl td.n { text-align:right; }
   .findings { margin:4px 0 8px 18px; padding:0; } .findings li { margin:2px 0; }
   .audit div { padding:3px 0; border-bottom:1px solid #f0f1f4; } .audit .ok { color:#1a7f37; font-weight:700; } .audit .wn { color:#b26a00; font-weight:700; }
-  body.dragging::after { content:'Drop .gtl, .opentilt, SAA .dat, .rpp or .csv files to open them'; position:fixed; inset:0; z-index:200; display:flex; align-items:center; justify-content:center; background:rgba(40,90,160,.14); border:5px dashed var(--accent); font-size:22px; color:#1d3d66; pointer-events:none; }
+  body.dragging::after { content:'Drop .gtl, .opentilt, .csv, SAA .dat or legacy .rpp files to open them'; position:fixed; inset:0; z-index:200; display:flex; align-items:center; justify-content:center; background:rgba(40,90,160,.14); border:5px dashed var(--accent); font-size:22px; color:#1d3d66; pointer-events:none; }
 
 #rv_body svg { width:100%; height:auto; }
 .instcard { border:1px solid var(--line,#d0d5dd); border-radius:6px; padding:7px 9px; margin:8px 0; font-size:12px; cursor:pointer; }
@@ -583,7 +583,8 @@ aside.left .pnl { border-color:var(--tb-border); box-shadow:none; }
   <input type="file" id="fileProj" accept=".opentilt,.jtilt,.json" hidden>
   <input type="file" id="fileEnv" accept=".csv,.txt" hidden>
   <input type="file" id="fileDir" webkitdirectory multiple hidden>
-  <input type="file" id="fileImp" accept=".rpp,.csv,.dat,.txt" multiple hidden>
+  <input type="file" id="fileCsv" accept=".csv" multiple hidden>
+  <input type="file" id="fileImp" accept=".dat,.txt,.rpp,.csv" multiple hidden>
 </header>
 <div id="banner" aria-live="polite"></div>
 <div id="datenote" aria-live="polite"></div>
