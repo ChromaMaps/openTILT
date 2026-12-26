@@ -19,6 +19,20 @@ Run `node tests/core.js` to check the synthetic examples. The checks cover segme
 - Match reference figure and table layouts with neutral branding. Validate computed values independently of visual comparison.
 - Before enabling overwrites, verify a timestamped backup against the original, check for external edits, re-read the output and test restoration. Abort if any pre-write check fails.
 
+## gTILT interoperability
+
+Keep using gTILT alongside openTILT. Preserve original GTL files and exchange separate copies. Unchanged numeric rows retain original spacing. This preview is not certified for gTILT calculation parity. Before relying on edited exports, reopen copies in gTILT and compare survey count, dates, sign, depth, probe serial, sensitivity settings, baseline, corrected readings, plotted profiles and reported precision.
+
+The hole constant, raw RPP sensitivity inputs and survey calibration corrections are distinct. Search for **Probe sensitivity** to inspect them. Raw RPP A/B values remain in the portable project and recovery snapshot. A GTL copy alone does not carry this extra project metadata. New RPP imports start without the preceding survey's correction text or probe serial. Review corrections after each import, including repeat readings with the same probe. Verify prior imports from earlier builds. No automatic sensitivity conversion is assumed.
+
+## Agreed design direction
+
+- Redesign the desktop workspace around region → pipeline → slope → instrument, with a portable project file and local autosave.
+- Import workbooks, calculate locally and export editable Excel tables. Generate a complete annual reporting package in one action.
+- Support linear and polynomial VWP calibration per instrument. Present pressure, hydraulic head, groundwater elevation and depth, with explicit units and elevation references.
+- Suggest SI movement zones for manual approval. Allow thresholds by instrument and zone. Synchronize SI, SAAV, VWP and precipitation plots.
+- Offer both a downloadable offline build and a GitHub Pages edition. Keep user data local in both. Do not bundle educational modules or real projects.
+
 ## Intended workflow
 
 1. Open a local project or start with an empty instrument register. Group instruments by site and borehole. Keep source IDs separate from display names.
