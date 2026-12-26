@@ -208,7 +208,7 @@ function profilePage(ctx) {
   g += `<text x="${one ? 768 : 365}" y="${top + hgt - 32}" font-size="10">${esc(refTxt)}</text>`;
   if (P.skew !== '' && P.skew != null && isFinite(+P.skew)) g += `<text x="${one ? 768 : 365}" y="${top + hgt - 19}" font-size="10">${kind === 'res' ? 'Axes rotated: A = azimuth ' + (+P.skew) + '°' : 'Azimuth of ' + 'AB'[col] + ': ' + (((+P.skew + 90 * col) % 360 + 360) % 360) + '°'}</text>`;
   const corrected = sets.some(hasCorr);
-  g += textBlock(h, { ...P, footnote: corrected ? '* Corrections applied to these sets (see the Corrections report)' : '' }, top + hgt + 76);
+  g += textBlock(h, { ...P, footnote: P.siNote || (corrected ? '* Stored corrections (application depends on correction switches)' : '') }, top + hgt + 76);
   return pageWrap(g);
 }
 
