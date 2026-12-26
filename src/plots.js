@@ -273,7 +273,7 @@ function timePage(ctx) {
   evs.forEach((e, i) => { const px = fp.sx(e.t).toFixed(1); g += `<line x1="${px}" x2="${px}" y1="${top}" y2="${top + hgt}" stroke="#7b3fa0" stroke-dasharray="5 3" stroke-width="1"/><text transform="translate(${+px - 3},${top + 6}) rotate(90)" font-size="9.5" fill="#7b3fa0" stroke="#fff" stroke-width="2.2" paint-order="stroke">${esc(e.text)}</text>`; });
   const u = unit.split('|');
   g += `<text x="${x - 52}" y="${top + hgt / 2}" text-anchor="middle" font-size="10">${u[0]}</text><text x="${x - 52}" y="${top + hgt / 2 + 14}" text-anchor="middle" font-size="10">${u[1]}</text>`;
-  const what = kind === 'dt' ? 'Displacements' : kind === 'sst' ? 'Shear strains' : `Rates (${P.rateDays === 'prev' ? 'previous reading' : (+P.rateDays || 1) + '-day'} lookback)`;
+  const what = kind === 'dt' ? 'Displacements' : kind === 'sst' ? 'Shear strains' : `Rates (${P.rateDays === 'prev' ? 'previous reading' : +P.rateDays === 1 ? 'gTILT Classic 24 h' : P.rateDays + '-day lookback'})`;
   g += `<text x="${x + w / 2}" y="72" text-anchor="middle" font-size="10.5">${what} shown are in the ${'AB'[col]} Direction</text>`;
   series.forEach((s, j) => { const ly = top + 16 + j * 16; g += `<path d="M${x + 12},${ly}h22" stroke="${s.color}" stroke-width="1.4" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''}/>` + mark(s.marker, x + 23, ly, s.color, 3) + `<text x="${x + 42}" y="${ly + 3.5}" font-size="10.5">${s.r[0]}/${s.r[1]} m</text>`; });
   g += `<text x="${x + w / 2}" y="${top + hgt + 40}" text-anchor="middle" font-size="12">${kind === 'dt' ? 'Displacement versus Time' : kind === 'sst' ? 'Shear Strain versus Time' : 'Rate of Displacement versus Time'}</text>`;
