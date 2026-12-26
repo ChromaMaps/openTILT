@@ -19,9 +19,20 @@ Run `node tests/core.js` to check the synthetic examples. The checks cover segme
 - Match reference figure and table layouts with neutral branding. Validate computed values independently of visual comparison.
 - Before enabling overwrites, verify a timestamped backup against the original, check for external edits, re-read the output and test restoration. Abort if any pre-write check fails.
 
+## gTILT Classic defaults
+
+New SI sessions use the gTILT Classic angle convention and the 24-hour rate option. Explicitly saved settings take precedence. These settings cover the SI calculations below. The preview still requires independent verification.
+
+- **Main header** separates the reading interval, shallowest cable mark and casing stickup. The first plotted centre is the shallowest mark minus half the interval minus the stickup. Later centres are one interval apart. The final zero point is a plotting anchor. For a standalone GTL with no project override the shallowest mark defaults to one interval. Confirm the value against the field record. A CSV with a mismatched first depth cannot be added to the log.
+- **Instrument settings** accepts clockwise skew from A0 (Classic), counterclockwise rotation from A+ (RST), or an absolute compass bearing. Switching the input convention preserves the plot bearing. Enter the surveyed A0 azimuth before interpreting geographic directions. The RST option changes angle entry only.
+- **Rate vs time** and **Displacement vs time table** offer the Classic 24-hour method. With a gap of at least a day, the rate is the latest increment divided by elapsed days. For shorter gaps, fit a straight line from the latest survey at least 48 hours old through the previous survey. Subtract the fitted position 24 hours earlier from the current position. With less than 48 hours of history the preview uses available earlier readings. The first distinct interval uses its own daily rate, and zero-duration intervals have no rate. Keep the same set of surveys in comparisons.
+- **Save project** to retain custom first depth, angle convention and plot settings. Standalone GTL copies do not encode these project overrides. Re-enter them in gTILT before comparing. The application does not change raw readings to implement these settings.
+
+Method references include GTILT Plus 3.57 manual pp. 2-2 to 2-5, version comparison pp. 4–7, and RST Inclinalysis ICM0074G p. 22. Run `node tests/core.js` for synthetic regression and depth checks.
+
 ## CSV field imports
 
-RST metric CSV is the default. New logs require depth and reading units in metres, a 0.5 m first reading and 0.5 m intervals. Confirm the borehole ID, baseline and casing offset (initially zero). Open the original GTL first to extend an existing history. Check any flagged extra bottom readings before applying the import. The importer rejects incomplete faces, unexpected column order, nonmetric readings and irregular spacing.
+RST metric CSV is the default. New logs require depth and reading units in metres, a positive first cable mark and 0.5 m intervals. Confirm the borehole ID, baseline and casing offset (initially zero). Open the original GTL first to extend an existing history. Check any flagged extra bottom readings before applying the import. The importer rejects incomplete faces, unexpected column order, nonmetric readings and irregular spacing.
 
 RST's [metric MEMS manual](https://rstinstruments.com/wp-content/uploads/ICM0083L-MEMS-Digital-Inclinometer-System-Instruction-Manual.pdf) specifies an instrument constant of 25,000 and a probe sensitivity of 12,500. New metric SI logs use 12,500 at 30 degrees. Existing GTL sensitivity values are preserved. A metric SI header showing 25,000 is flagged for review. Changing the sensitivity alone rescales the entire history. Verify the stored counts and probe documentation first.
 
