@@ -1128,7 +1128,7 @@ if (typeof document !== 'undefined') (function () {
   function projectObj() {
     stash();
     const keep = ['colorMode', 'symbols', 'lw', 'layout', 'company', 'path', 'elev', 'rateUnit', 'rateDays', 'timeMono', 'corrField', 'showGeo', 'latest', 'other', 'latestOn', 'colA', 'colB'], pp = {}; keep.forEach(k => { pp[k] = prefs[k]; });
-    const P0 = { app: 'openTILT', version: 1, saved: new Date().toISOString(), active: li, plot: pp, holes: prefs.holes, logs: logs.map(L => ({ fileName: L.fileName, gtl: gtlText(L.hole, L.base, L.view), base: L.hole.surveys.indexOf(L.base), checked: L.hole.surveys.map((s, i) => L.checked.has(s) ? i : -1).filter(i => i >= 0), view: L.view, env: L.env, spiral: L.hole.spiral || null })) };
+    const P0 = { app: 'openTILT', version: 1, saved: new Date().toISOString(), active: li, plot: pp, holes: prefs.holes, logs: logs.map(L => ({ fileName: L.fileName, gtl: gtlText(L.hole, L.base, L.view), sensitivity: L.hole.surveys.map(s => s.sensitivity || null), base: L.hole.surveys.indexOf(L.base), checked: L.hole.surveys.map((s, i) => L.checked.has(s) ? i : -1).filter(i => i >= 0), view: L.view, env: L.env, spiral: L.hole.spiral || null })) };
     return P0;
   }
   function saveProject() {
@@ -1142,7 +1142,10 @@ if (typeof document !== 'undefined') (function () {
     Object.assign(prefs, P0.plot || {}); prefs.holes = Object.assign(prefs.holes || {}, P0.holes || {}); savePrefs();
     $('colorSel').value = prefs.colorMode; $('layoutSel').value = prefs.layout; $('symSel').value = prefs.symbols; if (typeof symSegSync === 'function') symSegSync(); CORR_FIELD.idx = Math.min(13, Math.max(0, (+prefs.corrField || 4) - 1));
     const first = logs.length;
-    for (const L of P0.logs) { let h; try { h = readGtl(L.gtl); } catch (e) { banner([`${L.fileName}: ${e.message}`]); continue; } if (L.spiral) h.spiral = L.spiral; const lg = addLog(h, L.fileName, false); lg.base = h.surveys[L.base] || h.surveys[0]; lg.checked = new Set((L.checked || []).map(i => h.surveys[i]).filter(Boolean)); lg.view = L.view || { scales: {}, depth: null }; lg.env = L.env || null; lg.spiralOn = !!L.spiral; }
+    for (const L of P0.logs) { let h; try { h = readGtl(L.gtl); } catch (e) { banner([`${L.fileName}: ${e.message}`]); continue; } if (Array.isArray(L.sensitivity)) h.surveys.forEach((s,i) => {
+      const pair = L.sensitivity[i];
+      if (Array.isArray(pair) && pair.length === 2 && pair.every(x => x === null || typeof x === 'string')) s.sensitivity = pair;
+    }); if (L.spiral) h.spiral = L.spiral; const lg = addLog(h, L.fileName, false); lg.base = h.surveys[L.base] || h.surveys[0]; lg.checked = new Set((L.checked || []).map(i => h.surveys[i]).filter(Boolean)); lg.view = L.view || { scales: {}, depth: null }; lg.env = L.env || null; lg.spiralOn = !!L.spiral; }
     if (logs.length > first) { const k = Math.min(logs.length - 1, first + (P0.active || 0)); li = -1; activate(k); banner([`Opened project with ${logs.length - first} log(s).`]); }
   }
   function coloursDialog() {
@@ -1191,11 +1194,11 @@ if (typeof document !== 'undefined') (function () {
   function probeDialog() {
     if (!hole) { notify('Open a log first.'); return; }
     const fac = v => (Math.abs(v) > 1e-12 ? (1 + v).toFixed(4) + ` <span class="hint">(${v > 0 ? '+' : ''}${trimNum(v)})</span>` : '<span class="hint">1 (none)</span>');
-    const rows = hole.surveys.map((s, i) => { const c = parseCorr(s); return `<tr data-i="${i}" style="cursor:pointer"><td>${i + 1}</td><td>${esc(surveyLabel(s))}</td><td>${esc(surveySerial(s) || '–')}</td><td class="n">${fac(c.CALA)}</td><td class="n">${fac(c.CALB)}</td></tr>`; }).join('');
+    const rows = hole.surveys.map((s, i) => { const c = parseCorr(s); return `<tr data-i="${i}" style="cursor:pointer"><td>${i + 1}</td><td>${esc(surveyLabel(s))}</td><td>${esc(surveySerial(s) || '–')}</td><td>${s.sensitivity ? s.sensitivity.map(v => esc(v || 'missing')).join(' / ') : '—'}</td><td class="n">${fac(c.CALA)}</td><td class="n">${fac(c.CALB)}</td></tr>`; }).join('');
     const probes = [...new Set(hole.surveys.map(surveySerial).filter(Boolean))];
-    const d = dialog('Probe sensitivity', `<div class="info">Probe sensitivity is applied as a calibration factor per survey: <b>Cal_A</b> and <b>Cal_B</b> multiply the A and B readings by (1 + value). Use it when a survey was read with a probe whose sensitivity differs from the others (for example after a probe change or recalibration). It is reversible and stored in the survey's Corrections field; the raw readings are not changed.<br><br>To scale the stored readings permanently instead, use <b>Readings and checksums → Factor…</b>. Sensitivity factors inside RST .rpp files are <b>not</b> applied on import; enter them here if needed.</div>
+    const d = dialog('Probe sensitivity', `<div class="info">GTL hole constant <b>${holeConst(hole)}</b>. Raw RPP sensitivity values are stored in the openTILT project, separately from the GTL file. Do not enter raw values as Cal_A or Cal_B. Confirm the probe serial, calibration record and units before editing.<br><br>When corrections are enabled, this preview uses 1 + Cal_A and 1 + Cal_B. Corrections are stored in the GTL survey header. Avoid applying the same correction to raw readings as well.</div>
       <div class="hint" style="margin:6px 0">${probes.length} probe serial${probes.length === 1 ? '' : 's'} in this log: ${probes.length ? probes.map(esc).join(', ') : 'none recorded'}. Click a row to set Cal_A / Cal_B for that survey.</div>
-      <div class="scroll" style="max-height:50vh"><table class="sumtbl"><tr><th>#</th><th>Survey</th><th>Probe serial</th><th>A factor (Cal_A)</th><th>B factor (Cal_B)</th></tr>${rows}</table></div>`,
+      <div class="scroll" style="max-height:50vh"><table class="sumtbl"><tr><th>#</th><th>Survey</th><th>Probe serial</th><th>RPP A / B (raw)</th><th>A factor (Cal_A)</th><th>B factor (Cal_B)</th></tr>${rows}</table></div>`,
       [{ label: 'Readings editor (Factor…)', onclick: () => { setTimeout(() => readingsDialog(), 0); } }, { label: 'Close', primary: true }], { wide: true });
     d.qa('tr[data-i]').forEach(r => { r.onclick = () => { corrSet = hole.surveys[+r.dataset.i]; drawerOpen = true; ghosts = []; d.close(); renderList(); drawer(); $('status').textContent = 'Corrections panel open on the right: set Cal_A / Cal_B for this survey.'; }; });
   }
