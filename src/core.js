@@ -169,7 +169,7 @@ function writeGtl(h) {
 function readRpp(text) {
   const lines = text.split(/\r?\n/);
   const meta = {}, rows = []; let pending = null;
-  const A = /^\s*([+-]?\d+(?:\.\d+)?)\s+A0\s+(-?\d+)\s+B0\s+(-?\d+)\s*$/, B = /^\s*A180\s+(-?\d+)\s+B180\s+(-?\d+)\s*$/;
+  const A = /^\s*([+-]?\d+(?:\.\d+)?)\s+A0\s+([+-]?\d+)\s+B0\s+([+-]?\d+)\s*$/, B = /^\s*A180\s+([+-]?\d+)\s+B180\s+([+-]?\d+)\s*$/;
   for (const ln of lines) {
     let m = A.exec(ln);
     if (m) { pending = [parseFloat(m[1]), +m[2], +m[3]]; continue; }
