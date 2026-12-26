@@ -2,7 +2,22 @@
 
 An offline desktop browser workspace for slope inclinometers (SI), ShapeArray (SAAV) and vibrating wire piezometers (VWP).
 
-**Development status** — Planning and validation. No validated engineering release is available.
+**Development status** — SI and SAAV preview. VWP and multi-source reconciliation are planned. No validated engineering release is available.
+
+## Run the preview
+
+Download the repository ZIP, extract it and open **index.html** in a desktop browser. Keep the src directory beside it. No installation or server is needed. Use trusted local files only. Start with Open a log for GTL or Add field data for processed Atlas_3 DAT files. Raw accelerometer records require preprocessing.
+
+Use file selection or drag and drop. Direct writes and linked folders are disabled in this preview, even where legacy controls are visible. Save a separate copy and keep your originals. Recovery data and settings can persist in the browser profile. Use a dedicated profile for confidential work.
+
+Run `node tests/core.js` to check the synthetic examples. The checks cover segment order, signed axis increments, a generated GTL round trip and two rejected inputs. They do not establish equivalence to third-party software.
+
+## Review decisions
+
+- Keep log values, workbook values and published values separately. Show their units, source, date, baseline, precision and differences. Record reviewer decisions without replacing source values.
+- For VWP, start with a blank calibration register and manual readings. Track calibration revision, method, units and applicable corrections. Show the raw input alongside pressure and head. Flag missing prerequisites instead of assuming zero.
+- Match reference figure and table layouts with neutral branding. Validate computed values independently of visual comparison.
+- Before enabling overwrites, verify a timestamped backup against the original, check for external edits, re-read the output and test restoration. Abort if any pre-write check fails.
 
 ## Intended workflow
 
