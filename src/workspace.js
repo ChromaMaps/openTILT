@@ -284,10 +284,9 @@ if (typeof document !== 'undefined') (function () {
     if (zz) yel.push(`${zz} plotted survey(s) use ZA/ZB bias corrections (stored-field location is an assumption)`);
     if (/SAA/i.test(hole.header[2] || '')) yel.push('SAA-derived data: x/y axis mapping must be checked against site orientation; depth is nominal along-array length');
     if (opt.delta) yel.push('Axes rotated by the skew setting');
-    const v = holeExtra().verifiedGtilt; if (v) grn.push(`Matched a GTILT.OUT export on ${v.when.slice(0, 10)} (${v.proc} processing)`);
     if (!red.length && !yel.length) grn.push(opt.corr || opt.cmp ? 'No unverified corrections are in use' : 'Raw view: no corrections applied');
     const level = red.length ? 2 : yel.length ? 1 : 0;
-    return { level, label: ['Calculation checked', 'Partly checked', 'Unchecked correction in use'][level], reasons: red.concat(yel), good: grn };
+    return { level, label: ['No correction flags', 'Review settings', 'Unchecked correction in use'][level], reasons: red.concat(yel), good: grn };
   }
   const pill = c => c ? `<span class="pill ${['g', 'y', 'r'][c.level]}" data-audit="1" title="${esc(c.reasons.concat(c.good).join('\n'))}\nClick for the calculation audit">${['🟢', '🟡', '🔴'][c.level]} ${c.label}</span>` : '';
   /* ---- neutral monitoring note: plain statements of fact for reports ---- */
@@ -1446,33 +1445,46 @@ if (typeof document !== 'undefined') (function () {
   /* ---------- compare with GTILT output ---------- */
   function compareOutDialog() {
     if (!hole) return;
-    const d = dialog('Compare with GTILT output', `<div class="info">Choose the <b>GTILT.OUT</b> file(s) that GTILT wrote for this hole (Displacement/Time → Tabulate: "INCLINOMETER TIME PLOT COORDINATES", one file per direction or both). openTILT recomputes the same table from the log and shows where the two agree. Depth ranges and baseline must be the same in both programs. Corrections are tried both ways so you can see which setting GTILT used.</div>
-      <div class="quick" style="margin:8px 0"><button class="sm" id="co_pick">Choose GTILT.OUT file(s)…</button><span class="hint" id="co_msg"></span></div><div id="co_res"></div>`, [{ label: 'Close', primary: true }], { wide: true });
-    const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = '.out,.txt,.csv,*/*';
+    const d = dialog('Compare with GTILT output', `<div class="info">Choose the <b>GTILT.OUT or PRN</b> file(s) that GTILT wrote for this hole (Displacement/Time → Tabulate: "INCLINOMETER TIME PLOT COORDINATES", one file per direction or both). openTILT recomputes the same table from the log and shows where the two agree. This comparison uses the current baseline and processing settings. Exported depths take priority for this comparison only. Confirm the hole ID and baseline before interpreting results.</div>
+      <div class="quick" style="margin:8px 0"><button class="sm" id="co_pick">Choose GTILT.OUT or PRN file(s)…</button><span class="hint" id="co_msg"></span></div><div id="co_res"></div>`, [{ label: 'Close', primary: true }], { wide: true });
+    const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = '.prn,.out,.txt,.csv,*/*';
     d.q('#co_pick').onclick = () => inp.click();
     inp.onchange = async () => {
+      d.q('#co_res').textContent = '';
       let blocks = []; for (const f of inp.files) blocks.push(...parseGtiltOut(bytesToText(new Uint8Array(await f.arrayBuffer()))));
       if (!blocks.length) { d.q('#co_msg').textContent = 'No GTILT time-plot table found in the file(s).'; return; }
       d.q('#co_msg').textContent = `${blocks.length} table(s) read.`; show(blocks);
     };
     function show(blocks) {
-      if (!hole.ranges.length) { d.q('#co_res').innerHTML = '<p class="badc">This log has no depth ranges defined, so there is nothing to compare. Set the same DT ranges as in GTILT first.</p>'; return; }
-      syncSkew(); const variants = [['Corrected', { ...opt, corr: true, cmp: true }], ['Raw', { ...opt, corr: false, cmp: false }]];
-      const hrs = b => { const m = /(\d+)\s*-?\s*day/i.exec(b.basis || ''); return m ? +m[1] * 24 : 0.001; };
-      const run = o => blocks.map(b => compareOut([b], dtTable(hole, base, o, hole.surveys, hole.ranges, hrs(b)))[0]);
-      const results = variants.map(([n, o]) => ({ n, r: run(o) })), score = r => r.r.reduce((s, b) => s + b.zones.reduce((t, z) => t + z.maxDisp, 0), 0), best = results.slice().sort((a, b) => score(a) - score(b))[0];
-      const verdict = v => (v < 0.01 ? ['✓ matches', '#1a7f37'] : v < 0.1 ? ['≈ close', '#b26a00'] : ['✗ differs', '#c0392b']);
-      let h = `<p>Best agreement with <b>${best.n}</b> processing (current setting: ${opt.corr || opt.cmp ? 'Corrected' : 'Raw'}).</p>`;
-      for (const b of best.r) {
-        h += `<h3 style="margin:10px 0 3px">Direction ${'AB'[b.dir]} · hole ${esc(b.hole)} · ${b.matched} of ${b.gtiltRows} GTILT rows matched by date to ${b.opentiltRows} openTILT surveys</h3>`;
-        if (b.matched < b.gtiltRows) h += `<div class="badc">${b.gtiltRows - b.matched} GTILT row(s) have no survey with the same date in this log.</div>`;
-        h += `<table class="sumtbl"><tr><th>Zone</th><th>Depths (GTILT / openTILT)</th><th>Largest displacement difference</th><th>Largest rate difference (mm/day)</th><th>Result</th></tr>${b.zones.map(z => { const [t, c] = verdict(z.maxDisp); return `<tr><td>${z.z + 1}</td><td>${esc(z.glabel)} / ${esc(z.jlabel)}</td><td class="n">${z.maxDisp.toFixed(4)} mm</td><td class="n">${z.maxRate.toFixed(5)}</td><td style="color:${c};font-weight:600">${t}</td></tr>`; }).join('')}</table>`;
-        const worst = b.zones.flatMap(z => z.rows.map(r => ({ ...r, zone: z.z + 1, dd: Math.abs(r.g - r.j) }))).sort((p, q) => q.dd - p.dd).slice(0, 6).filter(r => r.dd >= 0.001);
-        if (worst.length) h += `<div class="hint" style="margin-top:3px">Largest differences: ${worst.map(r => `${r.date} zone ${r.zone}: GTILT ${r.g} vs openTILT ${r.j.toFixed(3)}`).join('; ')}</div>`;
-      }
-      h += `<p class="hint">"Matches" means every displacement agrees within 0.01 mm (GTILT prints 3 decimals). Differences usually come from different depth ranges, a different baseline, or corrections applied in one program only.</p>`;
-      { const okAll = best.r.length && best.r.every(b => b.matched && b.zones.every(z => z.maxDisp < 0.01)); const ex = holeExtra(); if (okAll) { ex.verifiedGtilt = { when: new Date().toISOString(), proc: best.n }; savePrefs0(); h += '<p><b style="color:#1a7f37">✓ Recorded as verified against GTILT (shown as the green calculation-confidence state).</b></p>'; } else if (ex.verifiedGtilt) { delete ex.verifiedGtilt; savePrefs0(); } }
-      d.q('#co_res').innerHTML = h;
+      syncSkew();
+      const html = blocks.map(block => {
+        const b = compareReference(hole, base, opt, block);
+        const warnings = [];
+        if (b.hole.trim().toLowerCase() !== holeName(hole).trim().toLowerCase()) warnings.push('Hole names differ. Confirm the reference belongs to this log.');
+        if (b.rejected) warnings.push(b.rejected + ' malformed row(s) omitted.');
+        if (b.matched < b.gtiltRows) warnings.push((b.gtiltRows - b.matched) + ' export row(s) have no matching survey date.');
+        if (b.missing) warnings.push(b.missing + ' missing or out-of-bounds depth range(s) skipped.');
+        if (b.inferred) warnings.push('Unlabelled columns use project ranges. Confirm depths.');
+        if (!b.zones.length) warnings.push('No comparable values. Check dates, depth ranges and baseline.');
+        if (b.zones.some(z => z.maxDays > 0.01)) warnings.push('Elapsed times differ by more than 0.01 day. Check the baseline and survey times.');
+        const rows = b.zones.map(z => {
+          const max = z.maxDisp;
+          const rate = z.maxRate === null ? '—' : z.maxRate.toFixed(5);
+          const match = max <= 0.00050001;
+          return `<tr><td>${z.z+1}</td><td>${esc(z.glabel || 'Project range')} / ${esc(z.jlabel)}</td><td>${z.rows.length}</td>
+            <td>${max.toFixed(5)}</td><td>${rate}</td><td>${match ? 'Within rounding' : 'Review'}</td></tr>`;
+        }).join('');
+        const differences = b.zones.flatMap(z => z.rows.map(r => ({...r,zone:z.z+1})))
+          .filter(r => Math.abs(r.g-r.j) > .00050001)
+          .sort((a,b) => Math.abs(b.g-b.j)-Math.abs(a.g-a.j)).slice(0,6);
+        return `<h3>Direction ${'AB'[b.dir]} · ${esc(b.hole)} · ${b.matched}/${b.gtiltRows} reference dates paired</h3>
+          ${warnings.map(msg => '<p class="badc">'+esc(msg)+'</p>').join('')}
+          ${rows ? '<table class="sumtbl"><tr><th>Zone</th><th>Export / comparison depths</th><th>Pairs</th><th>Max Δ mm</th><th>Max Δ mm/day</th><th>Displacement</th></tr>'+rows+'</table>' : ''}
+          ${differences.map(r => '<div>'+esc(r.date)+' · zone '+r.zone+' · gTILT '+r.g+' vs openTILT '+r.j.toFixed(5)+' mm</div>').join('')}`;
+      });
+      d.q('#co_res').innerHTML = '<p>Current log: <b>'+esc(holeName(hole))+'</b> · Baseline: '+esc(surveyLabel(base))+
+        ' · Corrections '+(opt.corr ? 'on' : 'off')+' · Compression '+(opt.cmp ? 'on' : 'off')+'</p>'+html.join('')+
+        '<p class="hint">Within rounding means a maximum displacement difference of 0.0005 mm for three-decimal exports. A dash means no comparable rates. Only the listed pairs were compared. No project settings were changed.</p>';
     }
   }
   /* ---------- batch PDF for every open log ---------- */
