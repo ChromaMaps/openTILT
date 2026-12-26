@@ -54,7 +54,8 @@ function readGtl(text) {
   if (lines.length < HEAD_LINES + 2 || !isMarkLine(lines[HEAD_LINES]) || !looksLikeDate(lines[HEAD_LINES + 1]))
     throw new Error('This does not look like a GTILT .gtl file (no survey after the 13 header lines).');
   const h = { header: lines.slice(0, HEAD_LINES), surveys: [], trailer: [], newline: nl, warnings: [], ranges: [], rangesDirty: false };
-  if (!(holeN(h) > 0) || !(holeInterval(h) > 0) || !(holeConst(h) > 0) || isNaN(holeOffset(h)))
+  if (!(holeInterval(h) > 0)) throw Error('Invalid reading interval in GTL header. Verify spacing against the field records.');
+  if (!(holeN(h) > 0) || !(holeConst(h) > 0) || isNaN(holeOffset(h)))
     throw new Error('Could not read the numbers in the .gtl header.');
   let sp = lines.findIndex(l => l.startsWith('SPIRAL='));
   if (sp < 0) throw new Error('No "SPIRAL=" trailer found; the file looks truncated.');
@@ -435,12 +436,42 @@ const hasCorr = s => { const c = parseCorr(s); return CORR_KEYS.some(k => Math.a
 /* compression pattern "r1,s1,r2,s2,..." (reading numbers from 1, compression in hole units) */
 function parsePattern(txt) {
   if (!/^[\s\d.,+-]+$/.test(txt || '') || !/\d/.test(txt)) return null;
-  const v = txt.split(',').map(x => parseFloat(x)).filter(x => !isNaN(x));
-  if (v.length < 2 || v.length % 2) return null;
-  const pts = [[1, 0]];
-  for (let i = 0; i < v.length; i += 2) pts.push([v[i], v[i + 1]]);
-  pts.sort((a, b) => a[0] - b[0]);
+  const v = txt.split(',').map(x => x.trim() ? Number(x) : NaN);
+  if (!v.every(Number.isFinite) || v.length > 18 || v.length % 2) return null;
+  const pts = v[0] === 1 ? [] : [[1, 0]];
+  for (let i = 0; i < v.length; i += 2) {
+    if (!Number.isInteger(v[i]) || v[i] < 1 || (i && v[i] <= v[i-2])) return null;
+    pts.push([v[i], v[i+1]]);
+  }
   return pts;
+}
+
+function spiralValues(values, interpolate) {
+  const v = values.map(x => Number(String(x).trim()));
+  if (!v.every(Number.isFinite)) throw Error('Enter finite spiral angles in degrees.');
+  if (!interpolate) return v;
+  if (v[0]) throw Error('Interpolation requires zero twist at the shallowest reading.');
+  const points = [[1,0]];
+  v.forEach((x,i) => { if (x) points.push([i+1,x]); });
+  if (points.length < 2) throw Error('Enter a nonzero twist below the first reading.');
+  return v.map((_,i) => compressionAt(points,i+1));
+}
+
+// A positive settlement moves the source sample up the cable.
+// Keep the original grid and identify endpoints requiring a held value.
+function depthPlan(s, iv) {
+  const c = parseCorr(s);
+  if (!c.cmp || c.cmpTok === 'CMQ!') return null;
+  const pts = patternOf(s), n = s.data.length;
+  if (!pts || pts[pts.length-1][0] > n || !(iv > 0)) return null;
+  const offsets = s.data.map((_,i) => compressionAt(pts,i+1));
+  if (!offsets.every(Number.isFinite)) return null;
+  const plan = offsets.map((offset,i) => {
+    const pos = i - offset / iv;
+    const strain = i ? (offset - offsets[i-1]) / iv : 0;
+    return { offset, strain, pos: Math.max(0, Math.min(n-1,pos)), held: pos < 0 || pos > n-1 };
+  });
+  return plan.every(p => Number.isFinite(p.pos) && Number.isFinite(p.strain) && p.strain < 1) ? plan : null;
 }
 const patternOf = s => parsePattern((s.head[REMARK1] || '').trim());
 function compressionAt(pts, r) {          // r = reading number from 1
@@ -540,11 +571,11 @@ function effRows(h, s, opt) {
   let rows = s.data.map(r => r.slice());
   const c = parseCorr(s);
   if (opt.cmp && c.cmp) {
-    const pts = patternOf(s);
-    if (pts) {
-      const iv = holeInterval(h), n = rows.length, out = [];
+    const plan = depthPlan(s, holeInterval(h));
+    if (plan) {
+      const n = rows.length, out = [];
       for (let i = 0; i < n; i++) {
-        const pos = Math.min(n - 1, Math.max(0, i + compressionAt(pts, i + 1) / iv)), i0 = Math.floor(pos), i1 = Math.min(i0 + 1, n - 1), f = pos - i0;
+        const pos = plan[i].pos, i0 = Math.floor(pos), i1 = Math.min(i0 + 1, n - 1), f = pos - i0;
         out.push(rows[i0].map((v, j) => v + (rows[i1][j] - v) * f));
       }
       rows = out;
@@ -574,8 +605,12 @@ function diffs(h, s, opt) {
 function cumFromBottom(inc) { const n = inc.length, cum = new Array(n); let run = 0; for (let i = n - 1; i >= 0; i--) { run += inc[i]; cum[i] = run; } return cum; }
 /* change since the baseline: inc/cum have n reading values, ix/cx have n+1 plotted points (last = base, zero) */
 function displacement(h, cur, base, col, opt) {
+  opt = opt || newOpt();
   const k = holeK(h), dc = diffs(h, cur, opt)[col], db = diffs(h, base, opt)[col], n = dc.length, inc = new Array(n);
-  for (let i = 0; i < n; i++) inc[i] = (dc[i] - db[i]) * k;
+  // Approximate longitudinal strain over the interval ending at each station.
+  const cp = opt?.cmp ? depthPlan(cur, holeInterval(h)) : null;
+  const bp = opt?.cmp ? depthPlan(base, holeInterval(h)) : null;
+  for (let i = 0; i < n; i++) inc[i] = (dc[i] - db[i] - db[i] * ((cp?.[i].strain || 0) - (bp?.[i].strain || 0))) * k;
   const cum = cumFromBottom(inc);
   return { inc, cum, ix: inc.concat([0]), cx: cum.concat([0]) };
 }
