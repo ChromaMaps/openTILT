@@ -236,10 +236,11 @@ function readRstCsv(text) {
 }
 
 function newMetricCsvLog(imp, name) {
-  if (imp.kind !== 'csv' || imp.interval !== 0.5 || Math.abs(imp.depths[0]-0.5)>1e-6)
-    throw new Error('New metric logs require a 0.5 m first depth and 0.5 m interval. Open a matching GTL for other setups.');
+  if (imp.kind !== 'csv' || imp.interval !== 0.5 || !(imp.depths[0]>0))
+    throw new Error('New metric logs require a positive first depth and 0.5 m spacing. Open a matching GTL for other setups.');
   const h = newHoleFromSaa(name,imp.raw.length,500,RST_METRIC_SENSITIVITY,imp.site);
   h.header[2] = 'RST digital inclinometer';
+  if (imp.depths[0] !== imp.interval) h.firstDepth = imp.depths[0];
   return h;
 }
 function reviewSensitivity(h) {
@@ -263,6 +264,8 @@ function addImported(h, imp, date, time, name) {
       if (!known) imp.warnings.push('Unverified RPP storage convention. Compare counts in gTILT before using this survey.');
     }
     if (imp.kind === 'csv' && (holeUnits(h) !== 'M' || isSaaHole(h))) throw new Error('CSV requires a metric inclinometer log.');
+    if (imp.kind === 'csv' && imp.depths && Math.abs(imp.depths[0]-firstReading(h)) > 1e-6)
+      throw new Error('CSV first depth differs from the shallowest reading in Main header. Review the depth reference.');
     if (imp.kind === 'csv' && imp.interval > 0 && Math.abs(imp.interval - holeInterval(h)) > 1e-6)
       throw new Error(`${name} has a ${imp.interval} m reading interval but this hole uses ${holeInterval(h)} m.`);
     imp = Object.assign({}, imp, { data: scaleImport(h, imp) });
@@ -515,7 +518,20 @@ if (typeof module !== 'undefined') module.exports = { newMetricCsvLog, reviewSen
 const newOpt = () => ({ corr: true, cmp: true, spiral: false, delta: 0 });   // delta = skew: rotation of the plot axes (deg) from the A0 groove
 /* GTILT plots reading p (0 = topmost) at its mid-interval, plus a base point (zero displacement) one step below the last reading. */
 const isSaaHole = h => /Imported from Measurand SAA data/i.test(h.header[2] || '');
-const holePts = h => { const n = holeN(h), iv = holeInterval(h), off = holeOffset(h); return Array.from({ length: n + 1 }, (_, p) => +((p === n && isSaaHole(h) ? n * iv : p * iv + iv / 2) - off).toFixed(6)); };
+// Cable marks are measured from the casing. Plot SI readings at wheelbase centres.
+const firstReading = h => Number.isFinite(h.firstDepth) && !isSaaHole(h) ? h.firstDepth : holeInterval(h);
+function holePts(h) {
+  const n = holeN(h), iv = holeInterval(h), start = firstReading(h) - iv/2 - holeOffset(h);
+  return Array.from({length:n+1}, (_,i) =>
+    +((i === n && isSaaHole(h)) ? n*iv-holeOffset(h) : start+i*iv).toFixed(6));
+}
+// Store plot bearings clockwise from north. Only the entry convention changes.
+const bearing360 = a => ((a % 360) + 360) % 360;
+const plotBearing = (az0, angle, mode) => angle === '' ? '' :
+  bearing360(mode === 'absolute' ? +angle : +az0 + (mode === 'rst' ? -angle : +angle));
+const displayAngle = (az0, bearing, mode) => bearing === '' ? '' :
+  mode === 'absolute' ? +bearing : +((mode === 'rst' ? -1 : 1) * (bearing360(bearing-az0+180)-180)).toFixed(9);
+if (typeof module !== 'undefined') Object.assign(module.exports,{firstReading,plotBearing,displayAngle});
 const holeDepths = h => holePts(h).slice(0, holeN(h));
 const nearestIdx = (pts, d) => { let b = 0, bd = Infinity; for (let i = 0; i < pts.length; i++) { const e = Math.abs(pts[i] - d); if (e < bd - 1e-12) { bd = e; b = i; } } return b; };
 
@@ -576,8 +592,29 @@ function resultant(h, cur, base, opt, az0) {
 function dtValue(h, cx, lo, hi) { const p = holePts(h); return cx[nearestIdx(p, lo)] - cx[nearestIdx(p, hi)]; }
 function rangeSeries(h, surveys, base, col, lo, hi, opt) { return surveys.map(s => dtValue(h, displacement(h, s, base, col, opt).cx, lo, hi)); }
 function rangeThickness(h, lo, hi) { const p = holePts(h); return Math.abs(p[nearestIdx(p, hi)] - p[nearestIdx(p, lo)]); }
-/* 24-hour lookback: compare with the latest set that is at least 24 h older; returns units per day (NaN if none) */
+// GTILT Plus 3.57, release notes pp. 4-5. Centre time at the 24 h reference
+// to avoid regression on epoch milliseconds. Never include the current reading.
+function classicRate(times, vals) {
+  const day = 86400000, out = new Array(times.length).fill(NaN);
+  let start = 0;
+  for (let i=1; i<times.length; i++) {
+    const now = times[i], gap = now-times[i-1];
+    if (!(gap>0) || !Number.isFinite(vals[i])) continue;
+    if (gap>=day || i===1) {
+      if (Number.isFinite(vals[i-1])) out[i]=(vals[i]-vals[i-1])*day/gap;
+      continue;
+    }
+    while (start+1<i && times[start+1]<=now-2*day) start++;
+    // During startup use all available prior history. Equal times give no slope.
+    if (times[start]===times[i-1]) continue;
+    const x = times.slice(start,i).map(t => (t-now)/day+1);
+    const y = vals.slice(start,i);
+    if (y.every(Number.isFinite)) out[i]=vals[i]-linFit(x,y).icpt;
+  }
+  return out;
+}
 function lookbackRate(times, vals, minHours) {
+  if (minHours == null || +minHours === 24) return classicRate(times, vals);
   const H = (minHours || 24) * 3600e3, out = new Array(times.length).fill(NaN);
   let j = -1;
   for (let i = 0; i < times.length; i++) {
@@ -1007,7 +1044,7 @@ function biasTable(h, base, mode) {
 /* ---- GTILT.OUT (time plot coordinates) reader and comparison ---- */
 function parseGtiltOut(text) {
   const blocks = [];
-  let group = [], positions = [];
+  let group = [], positions = [], pendingBasis = '';
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     const header = /Hole No\.?\s*(.*?)\s+Direction\s+([AB])\b/i.exec(line);
@@ -1015,11 +1052,14 @@ function parseGtiltOut(text) {
       // A paired PRN has two displacement series. Only single-axis tables carry rates.
       const directions = Array.from(line.slice(header.index).matchAll(/\bDirection\s+([AB])\b/gi), m => m[1].toUpperCase());
       group = directions.map(axis => ({ hole: header[1].trim(), dir: axis === 'B' ? 1 : 0,
-        paired: directions.length === 2, labels: [], basis: '', rows: [], rejected: 0 }));
+        paired: directions.length === 2, labels: [], basis: pendingBasis, rows: [], rejected: 0 }));
+      pendingBasis = '';
       blocks.push(...group);
       positions = [];
       continue;
     }
+    if (/^INCLINOMETER TIME PLOT COORDINATES/i.test(line)) { group = []; pendingBasis = ''; continue; }
+    if (!group.length && /^Rates based/i.test(line)) pendingBasis = line;
     if (!group.length || !line) continue;
     if (/^Rates based/i.test(line)) { group.forEach(b => b.basis = line); continue; }
     const headings = [...raw.matchAll(/\bZone\s+\d+/gi)];
@@ -1096,7 +1136,7 @@ function compareReference(h, base, opt, b) {
   const valid = refs.filter(x => x.range && x.range.every(Number.isFinite) &&
     x.range[0] < x.range[1] && x.range[0] >= pts[0]-0.051 && x.range[1] <= pts[pts.length-1]+0.051 &&
     nearestIdx(pts,x.range[0]) !== nearestIdx(pts,x.range[1]));
-  const table = dtTable(h,base,opt,h.surveys,valid.map(x => x.range),hr ? Number(hr[1])*24 : .001);
+  const table = dtTable(h,base,opt,h.surveys,valid.map(x => x.range),/24\s*-?\s*hour/i.test(b.basis) ? 24 : hr ? Number(hr[1])*24 : .001);
   const indexed = [];
   valid.forEach((x,i) => indexed[x.z] = table.zones[i]);
   const result = compareOut([b],{...table,zones:indexed})[0];
