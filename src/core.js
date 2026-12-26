@@ -1,5 +1,4 @@
 
-const RPP_TO_GTL = 4;          // .gtl stored reading = .rpp count x 4
 const CSV_TO_GTL = 25000 * 4;  // .gtl stored reading = RST csv value x 100000
 const SAA_C_DEFAULT = 12500;   // GTILT Plus convention for SAA data: 12500 units for a 30 degree tilt
 const HEAD_LINES = 13;
@@ -181,7 +180,8 @@ function readRpp(text) {
   if (!rows.length) throw new Error('No readings found. Is this an RST .rpp file?');
   rows.sort((a, b) => a[0] - b[0]);
   const raw = rows.map(r => r.slice(1));
-  const data = raw.map(r => r.map(v => v * RPP_TO_GTL));
+  // Preserve source counts until a destination log supplies the storage convention.
+  const data = raw.map(r => r.slice());
   const warnings = [];
   for (const k of ['ROTATIONAL CORR A', 'ROTATIONAL CORR B'])
     if (Math.abs(parseFloat(meta[k] || '0')) > 0) warnings.push(k + ' is ' + meta[k] + '; this app does not apply it.');
@@ -225,17 +225,25 @@ function readRstCsv(text) {
 function scaleImport(h, imp) {
   if (!imp.raw || !imp.kind) return imp.data;
   const C = holeConst(h), L = holeInterval(h);
-  if (imp.kind === 'rpp') return imp.raw.map(r => r.map(v => Math.round(v * 2 * C / 12500)));
+  if (imp.kind === 'rpp') {
+    // Storage conversion is independent of the RPP sensitivity fields.
+    const factor = C === 12500 && L === 0.5 && holeUnits(h) === 'M' ? 1 : 2 * C / 12500;
+    return imp.raw.map(r => r.map(v => Math.round(v * factor)));
+  }
   const Lf = imp.interval > 0 ? imp.interval : L;
   return imp.raw.map(r => r.map(v => Math.round(v * 2 * C / Lf)));
 }
 function addImported(h, imp, date, time, name) {
   if (imp.raw && imp.kind) {
+    if (imp.kind === 'rpp' && imp.warnings) {
+      const known = holeUnits(h) === 'M' && holeInterval(h) === 0.5 && [12500,25000].includes(holeConst(h));
+      if (!known) imp.warnings.push('Unverified RPP storage convention. Compare counts in gTILT before using this survey.');
+    }
     if (imp.kind === 'csv' && imp.interval > 0 && Math.abs(imp.interval - holeInterval(h)) > 1e-6)
       throw new Error(`${name} has a ${imp.interval} m reading interval but this hole uses ${holeInterval(h)} m.`);
     imp = Object.assign({}, imp, { data: scaleImport(h, imp) });
   }
-  if (imp.raw && imp.kind && imp.data.length > holeN(h) && imp.data.length - holeN(h) <= 4) {
+  if (imp.raw && imp.kind === 'csv' && imp.data.length > holeN(h) && imp.data.length - holeN(h) <= 4) {
     // Keep top readings when trimming extra rows.
     const extra = imp.data.length - holeN(h);
     imp = Object.assign({}, imp, { data: imp.data.slice(0, holeN(h)) });
@@ -974,39 +982,106 @@ function biasTable(h, base, mode) {
 
 /* ---- GTILT.OUT (time plot coordinates) reader and comparison ---- */
 function parseGtiltOut(text) {
-  const blocks = []; let cur = null;
-  const num = t => parseFloat(t.replace(/^(-?)\./, '$10.'));
+  const blocks = [];
+  let group = [], positions = [];
   for (const raw of text.split(/\r?\n/)) {
-    const ln = raw.trim(); if (!ln) continue;
-    let m = /Hole No\.?\s*(.*?)\s+Direction\s+([AB])/i.exec(ln);
-    if (m) { cur = { hole: m[1].trim(), dir: m[2].toUpperCase() === 'A' ? 0 : 1, labels: [], basis: '', rows: [] }; blocks.push(cur); continue; }
-    if (!cur) continue;
-    if (/^Rates based/i.test(ln)) { cur.basis = ln; continue; }
-    const lab = ln.match(/-?\d*\.?\d+\/-?\d*\.?\d+/g); if (lab && !/^\d{4}-\d{2}-\d{2}/.test(ln) && !cur.rows.length) { cur.labels = lab; continue; }
-    m = /^(\d{4}-\d{2}-\d{2}|\d{8})\s+(.+)$/.exec(ln); if (!m) continue;
-    const t = m[2].trim().split(/\s+/).map(num); if (t.some(isNaN) || t.length < 3 || (t.length - 1) % 2) continue;
-    const k = (t.length - 1) / 2, d = m[1].length === 8 ? `${m[1].slice(4)}-${m[1].slice(0, 2)}-${m[1].slice(2, 4)}` : m[1];
-    cur.rows.push({ date: d, days: t[0], disp: t.slice(1, 1 + k), rate: t.slice(1 + k) });
+    const line = raw.trim();
+    const header = /Hole No\.?\s*(.*?)\s+Direction\s+([AB])\b/i.exec(line);
+    if (header) {
+      // A paired PRN has two displacement series. Only single-axis tables carry rates.
+      const directions = Array.from(line.slice(header.index).matchAll(/\bDirection\s+([AB])\b/gi), m => m[1].toUpperCase());
+      group = directions.map(axis => ({ hole: header[1].trim(), dir: axis === 'B' ? 1 : 0,
+        paired: directions.length === 2, labels: [], basis: '', rows: [], rejected: 0 }));
+      blocks.push(...group);
+      positions = [];
+      continue;
+    }
+    if (!group.length || !line) continue;
+    if (/^Rates based/i.test(line)) { group.forEach(b => b.basis = line); continue; }
+    const headings = [...raw.matchAll(/\bZone\s+\d+/gi)];
+    if (headings.length) { positions = headings.map(m => m.index); continue; }
+    const labels = [...raw.matchAll(/-?\d*\.?\d+\/-?\d*\.?\d+/g)];
+    if (labels.length && !group[0].rows.length) {
+      const cols = [];
+      labels.forEach((m,i) => {
+        // Fixed-width reports may leave zone 1 blank while using zone 2.
+        const slot = positions.length ? nearestIdx(positions, m.index) : i;
+        cols[slot] = m[0];
+      });
+      const width = Math.ceil((positions.length || cols.length) / group.length);
+      group.forEach((b,i) => b.labels = cols.slice(i * width,(i+1) * width));
+      continue;
+    }
+    const row = /^(\d{4}-\d{2}-\d{2}|\d{8})\s+(.+)$/.exec(line);
+    if (!row) continue;
+    const values = row[2].split(/\s+/).map(Number);
+    const k = (values.length - 1) / 2;
+    if (!values.every(Number.isFinite) || !Number.isInteger(k) || k < 1 ||
+        (group.length === 2 && positions.length && positions.length !== 2*k)) {
+      group.forEach(b => b.rejected++);
+      continue;
+    }
+    const d = row[1], date = d.length === 8 ? d.slice(4)+'-'+d.slice(0,2)+'-'+d.slice(2,4) : d;
+    group.forEach((b,i) => b.rows.push({date, days:values[0], disp:values.slice(1+i*k,1+(i+1)*k),
+      rate:b.paired ? null : values.slice(1+k)}));
   }
-  return blocks.filter(b => b.rows.length);
+  return blocks.filter(b => b.rows.length || b.rejected);
 }
 const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-function compareOut(blocks, T) {
-  const res = [];
-  for (const b of blocks) {
-    const mine = T.S.map((s, i) => ({ date: isoDay(surveyWhen(s)), i })), used = new Set(), pairs = [];
-    b.rows.forEach(r => { const j = mine.findIndex(x => x.date === r.date && !used.has(x.i)); if (j >= 0) { used.add(mine[j].i); pairs.push([r, mine[j].i]); } });
-    const zones = [];
-    for (let z = 0; z < Math.min(b.rows[0].disp.length, T.zones.length); z++) {
-      const key = b.dir ? 'b' : 'a', rk = b.dir ? 'rb' : 'ra', rows = pairs.map(([r, i]) => ({ date: r.date, g: r.disp[z], j: T.zones[z][key][i], gr: r.rate[z], jr: T.zones[z][rk][i], days: r.days, jdays: T.days[i] }));
-      if (rows.every(x => x.g === 0 && x.gr === 0)) continue;
-      const dd = rows.map(x => Math.abs(x.g - x.j)), rd = rows.filter(x => isFinite(x.jr)).map(x => Math.abs(x.gr - x.jr));
-      zones.push({ z, glabel: b.labels[z] || '', jlabel: T.zones[z].label, rows, maxDisp: Math.max(0, ...dd), maxRate: Math.max(0, ...rd), maxDays: Math.max(0, ...rows.map(x => Math.abs(x.days - x.jdays))) });
-    }
-    res.push({ hole: b.hole, dir: b.dir, matched: pairs.length, gtiltRows: b.rows.length, opentiltRows: mine.length, zones, basis: b.basis });
+// Use explicit export depths without modifying saved project ranges.
+function referenceZones(b, fallback) {
+  const zones = [];
+  for (let z=0; z<(b.rows[0]?.disp.length || 0); z++) {
+    const label = b.labels[z];
+    const active = b.rows.some(r => r.disp[z] !== 0 || (r.rate && r.rate[z] !== 0));
+    if (!label && !active && (b.labels.some(Boolean) || !fallback[z])) continue;
+    const range = label ? label.split('/').map(Number) : fallback[z];
+    zones.push({z, label, range, inferred:!label});
   }
-  return res;
+  return zones;
 }
+function compareOut(blocks, T) {
+  const mine = T.S.map((s,i) => ({date:isoDay(surveyWhen(s)), i}));
+  return blocks.map(b => {
+    const used = new Set(), pairs = [];
+    for (const r of b.rows) {
+      const choices = mine.filter(x => x.date === r.date && !used.has(x.i));
+      choices.sort((x,y) => Math.abs(T.days[x.i]-r.days)-Math.abs(T.days[y.i]-r.days));
+      if (choices.length) { used.add(choices[0].i); pairs.push([r,choices[0].i]); }
+    }
+    const zones = [];
+    for (let z=0; z<Math.min(b.rows[0]?.disp.length || 0,T.zones.length); z++) {
+      const zone = T.zones[z];
+      if (!zone || !pairs.length) continue;
+      const key = b.dir ? 'b' : 'a', rk = b.dir ? 'rb' : 'ra';
+      const rows = pairs.map(([r,i]) => ({date:r.date,g:r.disp[z],j:zone[key][i],
+        gr:r.rate ? r.rate[z] : null, jr:zone[rk][i],days:r.days,jdays:T.days[i]}));
+      const rates = rows.filter(x => Number.isFinite(x.gr) && Number.isFinite(x.jr));
+      zones.push({z, glabel:b.labels[z] || '', jlabel:zone.label, rows,
+        maxDisp:Math.max(...rows.map(x => Math.abs(x.g-x.j))),
+        maxRate:rates.length ? Math.max(...rates.map(x => Math.abs(x.gr-x.jr))) : null,
+        maxDays:Math.max(...rows.map(x => Math.abs(x.days-x.jdays)))});
+    }
+    return {hole:b.hole,dir:b.dir,matched:pairs.length,gtiltRows:b.rows.length,opentiltRows:mine.length,zones,basis:b.basis};
+  });
+}
+function compareReference(h, base, opt, b) {
+  const refs = referenceZones(b,h.ranges || []);
+  const hr = /(\d+)\s*-?\s*day/i.exec(b.basis || '');
+  const pts = holePts(h);
+  const valid = refs.filter(x => x.range && x.range.every(Number.isFinite) &&
+    x.range[0] < x.range[1] && x.range[0] >= pts[0]-0.051 && x.range[1] <= pts[pts.length-1]+0.051 &&
+    nearestIdx(pts,x.range[0]) !== nearestIdx(pts,x.range[1]));
+  const table = dtTable(h,base,opt,h.surveys,valid.map(x => x.range),hr ? Number(hr[1])*24 : .001);
+  const indexed = [];
+  valid.forEach((x,i) => indexed[x.z] = table.zones[i]);
+  const result = compareOut([b],{...table,zones:indexed})[0];
+  result.missing = refs.length-valid.length;
+  result.inferred = valid.some(x => x.inferred);
+  result.rejected = b.rejected || 0;
+  return result;
+}
+if (typeof module !== 'undefined') Object.assign(module.exports,{referenceZones,compareReference});
 if (typeof module !== 'undefined') module.exports = Object.assign(module.exports || {}, { zoneHistory, alarmIdx, biasTable, parseGtiltOut, compareOut, isoDay, dtTable, datedSorted, levelSeries, rateWindows, regressionRate, acceleration, changePoints, detectZones, errorChecks, qaRef, qaSurvey, dataGaps, summarize, interpret, sumRow, SUM_HEAD, summaryCsv, linFit, siteRow, rateText });
 
 
