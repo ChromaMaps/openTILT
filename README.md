@@ -6,7 +6,7 @@ An offline desktop browser workspace for slope inclinometers (SI), ShapeArray (S
 
 ## Run the preview
 
-Download the repository ZIP, extract it and open **index.html** in a desktop browser. Keep the src directory beside it. No installation or server is needed. Use trusted local files only. Start with Open a log for GTL or Add field data for processed Atlas_3 DAT files. Raw accelerometer records require preprocessing.
+Download the repository ZIP, extract it and open **index.html** in a desktop browser. Keep the src directory beside it. No installation or server is needed. Use trusted local files only. Choose **Import RST CSV** for field readings, **Open a log** for GTL, or **Import SAA or legacy RPP** for processed Atlas_3 DAT and older RPP files. Raw accelerometer records require preprocessing.
 
 Use file selection or drag and drop. Direct writes and linked folders are disabled in this preview, even where legacy controls are visible. Save a separate copy and keep your originals. Recovery data and settings can persist in the browser profile. Use a dedicated profile for confidential work.
 
@@ -18,6 +18,12 @@ Run `node tests/core.js` to check the synthetic examples. The checks cover segme
 - For VWP, start with a blank calibration register and manual readings. Track calibration revision, method, units and applicable corrections. Show the raw input alongside pressure and head. Flag missing prerequisites instead of assuming zero.
 - Match reference figure and table layouts with neutral branding. Validate computed values independently of visual comparison.
 - Before enabling overwrites, verify a timestamped backup against the original, check for external edits, re-read the output and test restoration. Abort if any pre-write check fails.
+
+## CSV field imports
+
+RST metric CSV is the default. New logs require depth and reading units in metres, a 0.5 m first reading and 0.5 m intervals. Confirm the borehole ID, baseline and casing offset (initially zero). Open the original GTL first to extend an existing history. Check any flagged extra bottom readings before applying the import. The importer rejects incomplete faces, unexpected column order, nonmetric readings and irregular spacing.
+
+RST's [metric MEMS manual](https://rstinstruments.com/wp-content/uploads/ICM0083L-MEMS-Digital-Inclinometer-System-Instruction-Manual.pdf) specifies an instrument constant of 25,000 and a probe sensitivity of 12,500. New metric SI logs use 12,500 at 30 degrees. Existing GTL sensitivity values are preserved. A metric SI header showing 25,000 is flagged for review. Changing the sensitivity alone rescales the entire history. Verify the stored counts and probe documentation first.
 
 ## gTILT interoperability
 
