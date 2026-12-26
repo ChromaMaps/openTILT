@@ -12,6 +12,21 @@ Use file selection or drag and drop. Direct writes and linked folders are disabl
 
 Run `node tests/core.js` to check the synthetic examples. The checks cover segment order, signed axis increments, a generated GTL round trip and two rejected inputs. They do not establish equivalence to third-party software.
 
+## SI review and reports
+
+Open a metric SI log and choose the baseline. Use **Analyze → SI checksums and correction audit** to inspect a survey. The four pages show raw opposing-face sums, two cumulative comparisons on matched scales, and a formula audit. The raw side retains plot rotation. The active side follows the current switches for both surveys. With corrections off, the two sides should agree. Audit CSV includes stored faces, source positions, endpoint holds, active parameters, flags and displacement by reading. Keep the PDF with the CSV for survey identification.
+
+Use **Report → SI profiles and audit PDF** for ticked surveys. The default gTILT Classic format pairs cumulative and incremental displacement by axis. Inclinalysis style pairs A and B by displacement type. Both use a fixed bottom and automatic scales in groups of up to eight surveys. Preview the pages before exporting. Scales can change between groups. These are neutral layout approximations. Local report files can include identifiers from the open log.
+
+### Correction limits
+
+- Checksums use unmodified readings. Flags screen for review only. The threshold is the larger of three times the existing axis guide and six times the scaled median absolute deviation.
+- Depth correction is experimental. Use up to nine ascending reading-number and compression pairs in metres with CMP!. Positive compression samples shallower rows. The model interpolates linearly, holds endpoints, and approximates longitudinal strain from the offset change over the preceding interval. The first strain is zero. The displacement calculation subtracts the initial component times the strain difference. Verify against independent processed data before use.
+- Legacy CMQ! can indicate previously corrected data. The engine skips additional depth adjustment and the SI review requires original readings. Invalid active patterns block the new reports.
+- Calibration multiplies each biased face difference by one plus its axis adjustment. Spiral interpolation assumes zero at the first reading and treats subsequent zero entries as gaps. Preserve spiral settings in an openTILT project. GTL export does not write new spiral data.
+
+Run `node tests/core.js` and `node tests/review.js` for synthetic regression checks. Vendor output parity remains unverified.
+
 ## Review decisions
 
 - Keep log values, workbook values and published values separately. Show their units, source, date, baseline, precision and differences. Record reviewer decisions without replacing source values.
