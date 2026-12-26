@@ -121,3 +121,39 @@ assert.throws(()=>core.readRstCsv(csvText.replace('-1.0,','-1.5,')),/irregular/)
 assert.throws(()=>core.readRstCsv(csvText.replace('0.003,',',')),/Incomplete/)
 assert.throws(()=>core.readRstCsv(csvText.replace('Face B+','Face A+')),/face order/)
 console.log('Passed RST metric CSV, sensitivity, round-trip and validation checks.')
+
+const hour = 3600000
+const classic = (hours,values) => core.lookbackRate(hours.map(h=>h*hour),values,24)
+// At hour 60 the regression through (0,0), (24,1), (48,4) predicts
+// 8/3 at hour 36. The current observation must not enter that regression.
+const near = (a,b) => assert.ok(Math.abs(a-b)<1e-8, a+' vs '+b)
+near(classic([0,24,48,60],[0,1,4,7])[3],7-8/3)
+near(classic([0,12,24,36,48,60],[99,0,1,2,3,4])[5],2)
+near(classic([0,24,48],[9,3,8])[2],5)
+near(classic([0,36],[3,-3])[1],-4)
+near(classic([0,6],[0,2])[1],8)
+near(classic([0,12,18],[0,1,4])[2],4.5)
+assert.ok(Number.isNaN(classic([0,0,12],[1,3,4])[1]))
+assert.ok(Number.isNaN(classic([0,0,12],[1,3,4])[2]))
+near(core.lookbackRate([0,6*hour,12*hour],[1,2,4],.001)[2],8)
+near(core.lookbackRate([0,6*hour,168*hour],[1,2,15],168)[2],2)
+const offsetCsv = core.readRstCsv(csvText.replace('-1.0,','-1.5,').replace('-0.5,','-1.0,'))
+const depthLog = core.newMetricCsvLog(offsetCsv,'DEMO')
+depthLog.header[6]='0.2 m'
+assert.deepEqual(core.holePts(depthLog),[0.55,1.05,1.55])
+assert.throws(()=>core.addImported(depthLog,csv,csv.date,csv.time,'wrong.csv'),/first depth/)
+assert.equal(core.firstReading(depthLog),1)
+assert.equal(core.firstReading(log),.5)
+assert.equal(core.plotBearing(350,20,'classic'),10)
+assert.equal(core.plotBearing(350,-20,'rst'),10)
+assert.equal(core.plotBearing(350,10,'absolute'),10)
+assert.equal(core.plotBearing(155,'','rst'),'')
+assert.equal(core.displayAngle(350,10,'rst'),-20)
+for (const mode of ['classic','rst','absolute']) {
+  for (const target of [0,1,179,225.25,359]) near(core.plotBearing(22,core.displayAngle(22,target,mode),mode),target)
+}
+const rotated = core.diffs(log,survey,{delta:core.plotBearing(0,90,'classic')})
+near(rotated[0][0],200)
+near(rotated[1][0],-100)
+console.log('Passed Classic regression, time boundaries, depth references and rotation conventions.')
+
