@@ -1,5 +1,6 @@
 
-const CSV_TO_GTL = 25000 * 4;  // .gtl stored reading = RST csv value x 100000
+const RST_METRIC_INSTRUMENT = 25000;
+const RST_METRIC_SENSITIVITY = RST_METRIC_INSTRUMENT / 2; // units at 30 degrees
 const SAA_C_DEFAULT = 12500;   // GTILT Plus convention for SAA data: 12500 units for a 30 degree tilt
 const HEAD_LINES = 13;
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -192,17 +193,24 @@ function readRpp(text) {
   let date = '', time = '';
   const m = /(\d+):(\d+):\d+\s+(\d+)\s+(\w+)\s+(\d{4})/.exec(meta['TIME'] || '');
   if (m) { const mi = MONTHS.findIndex(x => x.toLowerCase() === m[4].slice(0, 3).toLowerCase()); if (mi >= 0) { date = pad2(mi + 1) + pad2(+m[3]) + m[5]; time = pad2(+m[1]) + pad2(+m[2]); } }
-  return { data, raw, kind: 'rpp', sensitivity, date, time, serial: (meta['PROBE SER #'] || '').trim(), holeId: (meta['HOLE #'] || '').trim(), site: (meta['PROJECT'] || '').trim(), warnings };
+  return { data, raw, kind: 'rpp', instrumentConstant: Number(meta['INSTR CONST']) || null, sensitivity, date, time, serial: (meta['PROBE SER #'] || '').trim(), holeId: (meta['HOLE #'] || '').trim(), site: (meta['PROJECT'] || '').trim(), warnings };
 }
 function readRstCsv(text) {
   const lines = text.split(/\r?\n/);
-  let date = '', time = '', serial = '', reel = '', holeId = '', site = '', interval = NaN, units = ''; const rows = [], warnings = []; let inData = false;
+  let date = '', time = '', serial = '', reel = '', holeId = '', site = '', interval = NaN, units = '', depthUnits = ''; const rows = [], warnings = []; let inData = false;
   for (const ln of lines) {
     const p = ln.split(',').map(x => x.trim());
     if (!p[0]) continue;
     if (/^File Type$/i.test(p[0]) && /spiral/i.test(p[1] || '')) throw new Error('This is an RST spiral (probe twist) survey, not inclinometer readings, so it cannot be added as a survey. Spiral data is not used by openTILT.');
-    if (p[0].startsWith('Depth') && p.length >= 5 && p[1].includes('Face')) { inData = true; continue; }
-    if (inData) { const v = p.slice(0, 5).map(parseFloat); if (v.length === 5 && v.every(x => !isNaN(x))) rows.push([Math.abs(v[0]), v[1], v[2], v[3], v[4]]); continue; }
+    if (/^Depth$/i.test(p[0]) && p.length >= 5 && /face/i.test(p[1])) {
+      if (p.slice(1,5).join(',').replace(/\s/g,'').toLowerCase() !== 'facea+,facea-,faceb+,faceb-') throw new Error('Unexpected CSV face order. Expected A+, A-, B+, B-.');
+      inData = true; continue;
+    }
+    if (inData) {
+      const v = p.slice(0,5).map(t => t === '' ? NaN : Number(t));
+      if (v.length !== 5 || !v.every(Number.isFinite)) throw new Error('Incomplete or invalid CSV reading. Check all four faces.');
+      rows.push([Math.abs(v[0]), ...v.slice(1)]); continue;
+    }
     if (p[0].startsWith('Reading Date') && p.length >= 3) {
       const d = p[1].split('/'), t = p[2].split(':');
       if (d.length === 3 && t.length >= 2) { date = pad2(+d[0]) + pad2(+d[1]) + d[2]; time = pad2(+t[0]) + pad2(+t[1]); }
@@ -211,17 +219,32 @@ function readRstCsv(text) {
     else if (/^Borehole/i.test(p[0]) && p[1]) holeId = p[1];
     else if (/^Site/i.test(p[0]) && p[1]) site = p[1];
     else if (/^Interval$/i.test(p[0])) interval = parseFloat(p[1]);
+    else if (/^Depth Units$/i.test(p[0])) depthUnits = (p[1] || '').toLowerCase();
     else if (/^Reading Units$/i.test(p[0])) units = (p[1] || '').toLowerCase();
     else if (p[0].startsWith('Offset Correction') && Math.abs(parseFloat(p[1])) > 0) warnings.push(`Offset Correction is ${p[1]}; this app does not apply it.`);
   }
   if (!rows.length) throw new Error('No readings found. Is this an RST .csv file?');
   rows.sort((a, b) => a[0] - b[0]);
   const raw = rows.map(r => r.slice(1));
-  const data = raw.map(r => r.map(v => Math.round(v * CSV_TO_GTL)));
-  if (units && units !== 'meters' && units !== 'metres' && units !== 'm') warnings.push(`Reading Units are "${units}"; only "meters" files have been checked against GTILT.`);
-  return { data, raw, kind: 'csv', interval, units, date, time, serial, reel, holeId, site, warnings };
+  const metric = u => /^(m|meters?|metres?)$/.test(u);
+  if (!metric(units) || !metric(depthUnits)) throw new Error('Expected metric depth and reading units. Export an RST displacement CSV in metres.');
+  if (!Number.isFinite(interval) || !(interval > 0)) throw new Error('Missing or invalid CSV interval.');
+  const depths = rows.map(r => r[0]);
+  if (depths.some((d,i) => i && Math.abs(d-depths[i-1]-interval) > 1e-6)) throw new Error('Missing, duplicate or irregular CSV depths.');
+  const data = raw.map(r => r.slice());
+  return { data, raw, kind: 'csv', depths, interval, units, date, time, serial, reel, holeId, site, warnings };
 }
 
+function newMetricCsvLog(imp, name) {
+  if (imp.kind !== 'csv' || imp.interval !== 0.5 || Math.abs(imp.depths[0]-0.5)>1e-6)
+    throw new Error('New metric logs require a 0.5 m first depth and 0.5 m interval. Open a matching GTL for other setups.');
+  const h = newHoleFromSaa(name,imp.raw.length,500,RST_METRIC_SENSITIVITY,imp.site);
+  h.header[2] = 'RST digital inclinometer';
+  return h;
+}
+function reviewSensitivity(h) {
+  return holeUnits(h) === 'M' && !isSaaHole(h) && holeConst(h) === RST_METRIC_INSTRUMENT;
+}
 function scaleImport(h, imp) {
   if (!imp.raw || !imp.kind) return imp.data;
   const C = holeConst(h), L = holeInterval(h);
@@ -239,6 +262,7 @@ function addImported(h, imp, date, time, name) {
       const known = holeUnits(h) === 'M' && holeInterval(h) === 0.5 && [12500,25000].includes(holeConst(h));
       if (!known) imp.warnings.push('Unverified RPP storage convention. Compare counts in gTILT before using this survey.');
     }
+    if (imp.kind === 'csv' && (holeUnits(h) !== 'M' || isSaaHole(h))) throw new Error('CSV requires a metric inclinometer log.');
     if (imp.kind === 'csv' && imp.interval > 0 && Math.abs(imp.interval - holeInterval(h)) > 1e-6)
       throw new Error(`${name} has a ${imp.interval} m reading interval but this hole uses ${holeInterval(h)} m.`);
     imp = Object.assign({}, imp, { data: scaleImport(h, imp) });
@@ -485,7 +509,7 @@ function zipStore(files) {
   const end = Uint8Array.from([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(cs), ...u32(off), 0, 0]);
   const all = [...parts, ...cen, end]; let tot = 0; for (const a of all) tot += a.length; const out = new Uint8Array(tot); let p = 0; for (const a of all) { out.set(a, p); p += a.length; } return out;
 }
-if (typeof module !== 'undefined') module.exports = { parseStrat, gdrawLine, surveyTime, normId, fileStem, saaSerialOf, matchField, hasStamp, zipStore, crc32, readGtl, writeGtl, readRpp, readRstCsv, addImported, scaleImport, importSources, holeN, holeConst, holeInterval, holeOffset, holeName, holeSite, holeK, surveyLabel, surveyShort, surveyWhen, bytesToText, textToBytes, parseAtlas3, saaToReadings, saaStamp, newHoleFromSaa, looksLikeAtlas3, looksLikeRawSaa, SAA_C_DEFAULT, parseCorr, corrString, setCorr, hasCorr, parsePattern, patternOf, compressionAt, averageSurveys, sortSurveys, combineHoles, parseTrailer, CORR_FIELD, REMARK1 };
+if (typeof module !== 'undefined') module.exports = { newMetricCsvLog, reviewSensitivity, parseStrat, gdrawLine, surveyTime, normId, fileStem, saaSerialOf, matchField, hasStamp, zipStore, crc32, readGtl, writeGtl, readRpp, readRstCsv, addImported, scaleImport, importSources, holeN, holeConst, holeInterval, holeOffset, holeName, holeSite, holeK, surveyLabel, surveyShort, surveyWhen, bytesToText, textToBytes, parseAtlas3, saaToReadings, saaStamp, newHoleFromSaa, looksLikeAtlas3, looksLikeRawSaa, SAA_C_DEFAULT, parseCorr, corrString, setCorr, hasCorr, parsePattern, patternOf, compressionAt, averageSurveys, sortSurveys, combineHoles, parseTrailer, CORR_FIELD, REMARK1 };
 
 /* ===================== CALCULATIONS (GTILT conventions) ===================== */
 const newOpt = () => ({ corr: true, cmp: true, spiral: false, delta: 0 });   // delta = skew: rotation of the plot axes (deg) from the A0 groove
