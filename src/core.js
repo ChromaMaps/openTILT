@@ -72,6 +72,8 @@ function readGtl(text) {
     let e = block.length; while (e > 0 && block[e - 1].trim() === '') e--;          // stray blank lines after the readings
     let j = e; while (j > 0 && isDataLine(block[j - 1])) j--;
     const s = { head: block.slice(0, j), data: block.slice(j, e).map(l => l.trim().split(/\s+/).map(Number)) };
+    // Preserve unusual spacing in unedited GTL rows, including after other surveys change.
+    s.sourceRows = block.slice(j, e).map((line, i) => line === fmtRow(s.data[i]) ? null : line);
     if (e < block.length) s.post = block.slice(e);
     if (mark !== '*') { s.mark = mark; const mk = mark.trim() || '(blank)'; marks[mk] = (marks[mk] || 0) + 1; }
     if (s.data.length !== n) h.warnings.push(`Survey ${surveyLabel(s)} has ${s.data.length} readings, header says ${n}.`);
@@ -147,7 +149,10 @@ function writeGtl(h) {
   if (h.surveys.length && holeN(h) !== h.surveys[0].data.length && h.surveys.every(x => x.data.length === h.surveys[0].data.length)) header[7] = header[7].replace(/^\s*\d+/, ' ' + h.surveys[0].data.length);
   if (parseInt(header[12].trim(), 10) !== h.surveys.length) header[12] = ' ' + h.surveys.length + ' ';
   const out = header.slice();
-  for (const s of h.surveys) { out.push(s.mark !== undefined ? s.mark : '*'); out.push(...s.head); for (const r of s.data) out.push(fmtRow(r)); if (s.post) out.push(...s.post); }
+  for (const s of h.surveys) { out.push(s.mark !== undefined ? s.mark : '*'); out.push(...s.head); s.data.forEach((r, i) => {
+    const line = s.sourceRows && s.sourceRows[i];
+    out.push(line && isDataLine(line) && r.length === 4 && line.trim().split(/\s+/).every((v,k) => Number(v) === r[k]) ? line : fmtRow(r));
+  }); if (s.post) out.push(...s.post); }
   /* drawings to write (set by the app when geology is saved for GTILT); otherwise the STRAT block is written back as read */
   if (h.stratOut) {
     const at = trailer.findIndex(l => /^STRAT=/.test(l)), tail = [];
@@ -178,12 +183,16 @@ function readRpp(text) {
   const raw = rows.map(r => r.slice(1));
   const data = raw.map(r => r.map(v => v * RPP_TO_GTL));
   const warnings = [];
-  for (const k of ['ROTATIONAL CORR A', 'ROTATIONAL CORR B', 'SENSITIVITY FACTOR A', 'SENSITIVITY FACTOR B'])
-    if (Math.abs(parseFloat(meta[k] || '0')) > 0 && !(/SENSITIVITY/.test(k) && parseFloat(meta[k]) === 12500)) warnings.push(`${k} is ${meta[k]}; this app does not apply it.`);   // 12500 = the standard factor the scaling already assumes
+  for (const k of ['ROTATIONAL CORR A', 'ROTATIONAL CORR B'])
+    if (Math.abs(parseFloat(meta[k] || '0')) > 0) warnings.push(k + ' is ' + meta[k] + '; this app does not apply it.');
+  const sensitivity = ['A','B'].map(axis => meta['SENSITIVITY FACTOR ' + axis] || null);
+  const [a,b] = sensitivity;
+  if (!a || !b || ![a,b].every(v => Number(v) === 12500))
+    warnings.push('Check RPP sensitivity A ' + (a || 'missing') + ', B ' + (b || 'missing') + '. No automatic calibration correction. Review Probe sensitivity.');
   let date = '', time = '';
   const m = /(\d+):(\d+):\d+\s+(\d+)\s+(\w+)\s+(\d{4})/.exec(meta['TIME'] || '');
   if (m) { const mi = MONTHS.findIndex(x => x.toLowerCase() === m[4].slice(0, 3).toLowerCase()); if (mi >= 0) { date = pad2(mi + 1) + pad2(+m[3]) + m[5]; time = pad2(+m[1]) + pad2(+m[2]); } }
-  return { data, raw, kind: 'rpp', date, time, serial: (meta['PROBE SER #'] || '').trim(), holeId: (meta['HOLE #'] || '').trim(), site: (meta['PROJECT'] || '').trim(), warnings };
+  return { data, raw, kind: 'rpp', sensitivity, date, time, serial: (meta['PROBE SER #'] || '').trim(), holeId: (meta['HOLE #'] || '').trim(), site: (meta['PROJECT'] || '').trim(), warnings };
 }
 function readRstCsv(text) {
   const lines = text.split(/\r?\n/);
@@ -244,6 +253,13 @@ function addImported(h, imp, date, time, name) {
   const head = imp.kind === 'csv' ? new Array(tpl && tpl.length >= 8 ? tpl.length : 14).fill('')
     : tpl ? tpl.slice() : ['', '', '', '', '', '', '', '', '', '', '', 'CN', '', ''];
   const s = { head, data: imp.data };
+  if (imp.kind === 'rpp') {
+    if (head.length < 8) throw new Error('Survey header is too short for a safe RPP import.');
+    if (head[CORR_FIELD.idx].trim() && imp.warnings) imp.warnings.push('Prior survey corrections were not inherited. Review the new survey separately.');
+    head[CORR_FIELD.idx] = '';
+    head[5] = imp.serial || '';
+    s.sensitivity = imp.sensitivity || null;
+  }
   s.head[0] = date; s.head[1] = time;
   if (s.head.length > 5 && imp.serial) s.head[5] = imp.serial;
   if (imp.kind === 'csv' && s.head.length > 6) s.head[6] = imp.reel || '';
