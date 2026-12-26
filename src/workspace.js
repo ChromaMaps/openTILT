@@ -203,7 +203,7 @@ if (typeof document !== 'undefined') (function () {
     const r = regOf(hole), n = logs.length, ds = hole.surveys.map(x => surveyWhen(x)).filter(Boolean).map(Number), last = ds.length ? Math.max(...ds) : null, age = last ? Math.max(0, Math.floor((Date.now() - last) / 864e5)) : null;
     const ex = prefs.holes[holeName(hole)] || {}, azOk = azIsSet(ex), bits = [r.slope, r.line ? 'Line ' + r.line : '', r.year ? 'Installed ' + r.year : (firstYear(hole) ? 'First read ' + firstYear(hole) : '')].filter(Boolean);
     el.style.display = 'flex';
-    el.innerHTML = `<b class="hbn" id="hbName" title="${esc(holeName(hole))}: jump to another hole (or just start typing a name)">${esc(holeName(hole))}</b>${fileTag(logs[li], true)}<span class="hbs">${bits.map(esc).join(' · ')}</span><button class="sm hbk" id="hbK" title="Instrument constant from the .gtl header (units for a 30° tilt) and the resulting scale factor k = interval ÷ 4C. Click to edit.">Constant ${esc(String(holeConst(hole)))} · k ${holeK(hole).toFixed(4)} mm/count</button>${r.status ? `<span class="hbst">${esc(r.status)}${r.asOf ? ' · ' + esc(r.asOf) : ''}</span>` : ''}<button class="sm" id="hbSet" title="Instrument settings: azimuth, skew, survey interval, elevation" aria-label="Instrument settings">⚙</button><span class="hbl">${last ? `Last read ${esc(dFmt(last))} (${age} d ago)` : 'No dated survey'}</span>${n > 1 ? `<button class="sm" id="hbOv" title="Site overview: which holes need attention">Site overview</button><span class="hbnav"><button class="sm" id="hbPrev" title="Previous hole" aria-label="Previous hole">‹</button><span id="hbPos">${li + 1} of ${n}</span><button class="sm" id="hbNext" title="Next hole" aria-label="Next hole">›</button></span>` : ''}`;
+    el.innerHTML = `<b class="hbn" id="hbName" title="${esc(holeName(hole))}: jump to another hole (or just start typing a name)">${esc(holeName(hole))}</b>${fileTag(logs[li], true)}<span class="hbs">${bits.map(esc).join(' · ')}</span><button class="sm hbk" id="hbK" title="Probe sensitivity from the .gtl header (units for a 30° tilt) and the resulting scale factor k = interval ÷ 4C. Click to edit.">${reviewSensitivity(hole) ? '⚠ Review sensitivity' : 'Sensitivity'} ${esc(String(holeConst(hole)))} · k ${holeK(hole).toFixed(4)} mm/count</button>${r.status ? `<span class="hbst">${esc(r.status)}${r.asOf ? ' · ' + esc(r.asOf) : ''}</span>` : ''}<button class="sm" id="hbSet" title="Instrument settings: azimuth, skew, survey interval, elevation" aria-label="Instrument settings">⚙</button><span class="hbl">${last ? `Last read ${esc(dFmt(last))} (${age} d ago)` : 'No dated survey'}</span>${n > 1 ? `<button class="sm" id="hbOv" title="Site overview: which holes need attention">Site overview</button><span class="hbnav"><button class="sm" id="hbPrev" title="Previous hole" aria-label="Previous hole">‹</button><span id="hbPos">${li + 1} of ${n}</span><button class="sm" id="hbNext" title="Next hole" aria-label="Next hole">›</button></span>` : ''}`;
     $('hbName').onclick = () => palette('', true); $('hbSet').onclick = instrumentDialog; $('hbK').onclick = mainHeaderDialog; if ($('hbOv')) $('hbOv').onclick = siteOverview; const pv = $('hbPrev'), nx = $('hbNext');
     if (pv) { pv.onclick = () => stepInstrument(-1); nx.onclick = () => stepInstrument(1); } hbNavUpdate();
   }
@@ -283,6 +283,7 @@ if (typeof document !== 'undefined') (function () {
     if (cal) yel.push(`${cal} plotted survey(s) use calibration (CALA/CALB) corrections`);
     if (zz) yel.push(`${zz} plotted survey(s) use ZA/ZB bias corrections (stored-field location is an assumption)`);
     if (/SAA/i.test(hole.header[2] || '')) yel.push('SAA-derived data: x/y axis mapping must be checked against site orientation; depth is nominal along-array length');
+    if (reviewSensitivity(hole)) yel.push('GTL sensitivity 25,000. Verify the original count scale against the probe record before changing the header.');
     if (opt.delta) yel.push('Axes rotated by the skew setting');
     if (!red.length && !yel.length) grn.push(opt.corr || opt.cmp ? 'No unverified corrections are in use' : 'Raw view: no corrections applied');
     const level = red.length ? 2 : yel.length ? 1 : 0;
@@ -347,7 +348,7 @@ if (typeof document !== 'undefined') (function () {
     const el = $('status');
     if (hole && !prefs.ui.adv) { el.textContent = `${fileName}   |   ${hole.surveys.length} surveys in this log${dirty ? '   |   UNSAVED CHANGES: use Save copy' : ''}`; $('btnSave').classList.toggle('needsave', !!dirty); return; }
     $('btnSave').classList.toggle('needsave', !!(hole && dirty));
-    el.textContent = hole ? `${fileName}   |   ${holeN(hole)} readings, interval ${holeInterval(hole)} m, top offset ${holeOffset(hole)} m, constant ${holeConst(hole)}, k = ${holeK(hole).toFixed(4)} mm/count   |   ${hole.surveys.length} surveys${dirty ? '   |   UNSAVED CHANGES: use Save copy' : ''}` : 'Open a .gtl file, or drag it onto this page. SAA .dat files can be imported without one.';
+    el.textContent = hole ? `${fileName}   |   ${holeN(hole)} readings, interval ${holeInterval(hole)} m, top offset ${holeOffset(hole)} m, probe sensitivity ${holeConst(hole)}, k = ${holeK(hole).toFixed(4)} mm/count   |   ${hole.surveys.length} surveys${dirty ? '   |   UNSAVED CHANGES: use Save copy' : ''}` : 'Open a .gtl file, or drag it onto this page. SAA .dat files can be imported without one.';
   }
   function dateNote() {
     const dn = $('datenote'); if (!dn) return; const bad = hole ? hole.surveys.filter(x => !surveyWhen(x)) : [];
@@ -835,7 +836,7 @@ if (typeof document !== 'undefined') (function () {
       ${lab.map((l, i) => `<span>${l}</span><input type="text" data-h="${i}" value="${esc(H[i])}">`).join('')}
       <span>Reading interval (m)</span><input type="text" data-h="5" value="${esc(H[5])}">
       <span>Top of casing offset (m)</span><input type="text" data-h="6" value="${esc(H[6])}">
-      <span>Constant (units for 30°)</span><input type="text" data-h="11" value="${esc(H[11])}">
+      <span>Probe sensitivity (units at 30°)</span><input type="text" data-h="11" value="${esc(H[11])}">
       <span>Reference elevation (m)</span><input type="text" id="h_elev" value="${esc(ex.refElev)}">
       <span>Readings per survey</span><span>${holeN(hole)} (fixed)</span></div>`, [{ label: 'Cancel' }, { label: 'OK', primary: true, onclick: dd => {
       const v = k => dd.q(`[data-h="${k}"]`).value, iv = parseFloat(v(5)), off = parseFloat(v(6)), c = parseFloat(v(11));
@@ -1106,7 +1107,7 @@ if (typeof document !== 'undefined') (function () {
     const allN = h.surveys.every(s => s.data.length === n);
     (allN ? ok : wn).push(allN ? `Number of readings: ${n} in every survey` : 'Some surveys have a different number of readings than the header');
     ok.push(`Reading interval ${holeInterval(h)} m, top offset ${holeOffset(h)} m (read from the file header; check against your field sheet)`);
-    ok.push(`GTILT constant ${holeConst(h)} → ${holeK(h).toFixed(5)} mm per count (interval ÷ 4C)`);
+    ok.push(`GTILT probe sensitivity ${holeConst(h)} → ${holeK(h).toFixed(5)} mm per count (interval ÷ 4C)`);
     const bi = h.surveys.indexOf(base), earliest = datedSorted(h, null)[0];
     (base === earliest ? ok : wn).push(base === earliest ? `Baseline: ${surveyLabel(base)} (earliest survey)` : `Baseline ${surveyLabel(base)} is not the earliest survey`);
     const rt = (() => { try { const t1 = writeGtl(h), t2 = writeGtl(readGtl(t1)); return t1 === t2; } catch (e) { return false; } })();
@@ -1195,7 +1196,7 @@ if (typeof document !== 'undefined') (function () {
     const fac = v => (Math.abs(v) > 1e-12 ? (1 + v).toFixed(4) + ` <span class="hint">(${v > 0 ? '+' : ''}${trimNum(v)})</span>` : '<span class="hint">1 (none)</span>');
     const rows = hole.surveys.map((s, i) => { const c = parseCorr(s); return `<tr data-i="${i}" style="cursor:pointer"><td>${i + 1}</td><td>${esc(surveyLabel(s))}</td><td>${esc(surveySerial(s) || '–')}</td><td>${s.sensitivity ? s.sensitivity.map(v => esc(v || 'missing')).join(' / ') : '—'}</td><td class="n">${fac(c.CALA)}</td><td class="n">${fac(c.CALB)}</td></tr>`; }).join('');
     const probes = [...new Set(hole.surveys.map(surveySerial).filter(Boolean))];
-    const d = dialog('Probe sensitivity', `<div class="info">GTL hole constant <b>${holeConst(hole)}</b>. Raw RPP sensitivity values are stored in the openTILT project, separately from the GTL file. Do not enter raw values as Cal_A or Cal_B. Confirm the probe serial, calibration record and units before editing.<br><br>When corrections are enabled, this preview uses 1 + Cal_A and 1 + Cal_B. Corrections are stored in the GTL survey header. Avoid applying the same correction to raw readings as well.</div>
+    const d = dialog('Probe sensitivity', `<div class="info">GTL probe sensitivity at 30°: <b>${holeConst(hole)}</b>. For RST metric SI, the instrument constant is 25,000 and the corresponding probe sensitivity is 12,500. ${reviewSensitivity(hole) ? '<b>Review this historical setting. Changing it alone rescales every survey.</b>' : ''} Raw RPP sensitivity values are stored in the openTILT project, separately from the GTL file. Do not enter raw values as Cal_A or Cal_B. Confirm the probe serial, calibration record and units before editing.<br><br>When corrections are enabled, this preview uses 1 + Cal_A and 1 + Cal_B. Corrections are stored in the GTL survey header. Avoid applying the same correction to raw readings as well.</div>
       <div class="hint" style="margin:6px 0">${probes.length} probe serial${probes.length === 1 ? '' : 's'} in this log: ${probes.length ? probes.map(esc).join(', ') : 'none recorded'}. Click a row to set Cal_A / Cal_B for that survey.</div>
       <div class="scroll" style="max-height:50vh"><table class="sumtbl"><tr><th>#</th><th>Survey</th><th>Probe serial</th><th>RPP A / B (raw)</th><th>A factor (Cal_A)</th><th>B factor (Cal_B)</th></tr>${rows}</table></div>`,
       [{ label: 'Readings editor (Factor…)', onclick: () => { setTimeout(() => readingsDialog(), 0); } }, { label: 'Close', primary: true }], { wide: true });
@@ -1728,6 +1729,18 @@ if (typeof document !== 'undefined') (function () {
     prefs.aliases = prefs.aliases || {};
     const cands = logs.map((L, i) => ({ i, name: holeName(L.hole), stem: L.fileName.replace(/\.[^.]+$/, ''), n: holeN(L.hole), serials: L.hole.surveys.map(s => (s.head[5] || '').trim()).filter(Boolean), srcs: importSources(L.hole) }));
     items.forEach(it => { const m = matchField({ name: it.name, kind: it.kind, holeId: it.holeId, serial: it.serial, n: it.n }, cands, prefs.aliases); it.t = m.i >= 0 ? String(m.i) : 'skip'; it.how = m.how; it.auto = m.i >= 0; it.amb = m.amb; });
+    // Prefer CSV for the same borehole and survey time. Keep legacy files selectable.
+    const csvKey = it => (it.t === 'new' ? 'new:' + it.csvName : it.t) + '|' + it.dt.trim();
+    items.sort((a,b) => Number(b.kind === 'csv') - Number(a.kind === 'csv'));
+    for (const it of items) {
+      if (it.kind === 'csv') {
+        it.csvName = it.holeId || fileStem(it.name);
+        if (!logs.length) it.t = 'new';
+      }
+      if (it.kind === 'rpp' && items.some(x => x.kind === 'csv' && x.t === it.t && x.dt === it.dt)) {
+        it.t = 'skip'; it.auto = false; it.csvPreferred = true;
+      }
+    }
     let saaMode = 'all';
     { // follow the density already in the log: a log thinned to one dataset per day stays one per day
       const dens = items.filter(it => it.kind === 'saa' && /^\d+$/.test(it.t)).map(it => { const t = logs[+it.t].hole.surveys.map(x => surveyWhen(x)).filter(Boolean).map(Number).sort((a, b) => a - b); const g = t.slice(1).map((v, i) => v - t[i]).filter(v => v > 0); return g.length > 3 ? median(g) : 0; });
@@ -1736,15 +1749,25 @@ if (typeof document !== 'undefined') (function () {
     const when = ds => saaStamp(ds), tgt = it => (/^\d+$/.test(it.t) ? logs[+it.t] : null);
     const newDs = it => { const L = tgt(it); if (!L) return []; const D0 = it.Pp.datasets; let ok = D0.map((d, i) => d.ok ? i : -1).filter(i => i >= 0).sort((a, b) => D0[a].stamp < D0[b].stamp ? -1 : D0[a].stamp > D0[b].stamp ? 1 : a - b).filter(i => { const s = when(it.Pp.datasets[i]); return !hasStamp(L.hole, s.date, s.time); }); if (saaMode === 'latest') ok = ok.slice(-1); else if (saaMode === 'day') { const seen = new Set(L.hole.surveys.map(x => surveyWhen(x)).filter(Boolean).map(w => `${w.getFullYear()}-${pad2(w.getMonth() + 1)}-${pad2(w.getDate())}`)); ok = ok.filter(i => { const k = it.Pp.datasets[i].stamp.slice(0, 10); if (seen.has(k)) return false; seen.add(k); return true; }); } return ok; };
     const status = it => {
+      if (it.t === 'skip' && it.csvPreferred) return ['CSV selected for this survey. Legacy RPP skipped.', 'warn', false];
+      if (it.kind === 'csv' && it.t === 'new') {
+        const [date,time='0000'] = it.dt.trim().split(/\s+/);
+        if (!surveyWhen({head:[date,time]})) return ['Check date and time', 'bad', false];
+        if (logs.some(L => holeName(L.hole) === it.csvName)) return ['Select the existing log for this ID', 'bad', false];
+        try { newMetricCsvLog(it.imp,it.csvName); } catch(e) { return [e.message,'bad',false]; }
+        return [it.csvName + ' · ' + it.n + ' readings · 0.5 m · sensitivity 12,500 · verify casing offset (default 0 m)', 'warn', true];
+      }
       if (it.t === 'skip') return ['Not matched: choose a hole or skip', 'bad', false];
       if (it.t === 'new') return it.kind === 'saa' ? [`New hole from this file (${it.n} segments)`, 'warn', true] : ['Only SAA files can create a new hole', 'bad', false];
       const L = tgt(it), h = L.hole, how = it.auto ? ` · matched by ${it.how}${it.amb ? ' (check)' : ''}` : '';
       if (it.kind === 'saa') { if (it.n !== holeN(h)) return [`String has ${it.n} segments, hole has ${holeN(h)}`, 'bad', false]; if (Math.abs(holeInterval(h) * 1000 - it.Pp.segMm) > 0.05 * it.Pp.segMm) return [`Segment ${it.Pp.segMm} mm vs hole ${holeInterval(h) * 1000} mm`, 'bad', false]; const k = newDs(it).length; return k ? [`${k} new dataset(s)` + how, 'ok', true] : ['Nothing new (all already in the log)', 'warn', false]; }
       const p = (it.dt || '').trim().split(/\s+/), date = p[0] || '', time = p[1] || '0000';
       if (!surveyWhen({ head: [date, time] })) return ['Date not valid (MMDDYYYY HHMM)', 'bad', false];
+      if (it.kind === 'csv' && (holeUnits(h) !== 'M' || isSaaHole(h) || Math.abs(it.imp.interval - holeInterval(h)) > 1e-6)) return ['Check SI log type, units and interval', 'bad', false];
       const extra = it.n - holeN(h);
-      if (extra < 0 || extra > 4) return [`${it.n} readings, hole needs ${holeN(h)}`, 'bad', false];
+      if (extra < 0 || extra > 4 || (extra && it.kind === 'rpp')) return [`${it.n} readings, hole needs ${holeN(h)}`, 'bad', false];
       if (hasStamp(h, date, time)) return ['Already in the log (skipped)', 'warn', false];
+      if (reviewSensitivity(h)) return ['Review GTL sensitivity 25,000. Existing scale retained.' + (extra ? ' Extra bottom readings: '+extra : '') + how, 'warn', true];
       if (extra) return [`New reading · bottom ${extra} extra reading${extra > 1 ? 's' : ''} left out (hole has ${holeN(h)}, as GTILT does)` + how, 'warn', true];
       return ['New reading' + how, 'ok', true];
     };
@@ -1761,12 +1784,20 @@ if (typeof document !== 'undefined') (function () {
     refresh();
     function apply(dlg) {
       const todo = items.filter(i => i.ok); if (!todo.length) { dlg.say('Nothing to apply.'); return; }
+      const seen = new Set();
+      for (const it of todo.filter(x => x.kind !== 'saa')) {
+        const key = csvKey(it);
+        if (seen.has(key)) { dlg.say('Duplicate hole and time. Select only one source for each survey.'); return; }
+        seen.add(key);
+      }
       if (intakeCtx) { markSeen(items.filter(i => !i.ok && /^Already in the log/.test(status(i)[0])).map(i => i.f)); intakeCtx.applied = todo.map(i => i.f); }
       const touched = new Map(), errs = [], before = new Map(), aliasBefore = cl(prefs.aliases || {}), nBefore = logs.length;
       for (const it of todo) {
         try {
           let L = tgt(it), made = false;
-          if (it.t === 'new') { const h = newHoleFromSaa(fileStem(it.name), it.n, it.Pp.segMm, SAA_C_DEFAULT, 'Measurand SAA'); logs.push({ hole: h, base: h.surveys[0], checked: new Set(), dirty: true, fileName: fileStem(it.name) + '.gtl', view: { scales: viewFromFile(h), depth: null }, ghosts: [], corrSet: null, spiralOn: false, env: null }); L = logs[logs.length - 1]; it.t = String(logs.length - 1); made = true; }
+          if (it.t === 'new' && it.kind === 'csv') L = logs.slice(nBefore).find(log => holeName(log.hole) === it.csvName);
+          if (it.t === 'new' && !L) { const h = it.kind === 'csv' ? newMetricCsvLog(it.imp,it.csvName) : newHoleFromSaa(fileStem(it.name), it.n, it.Pp.segMm, SAA_C_DEFAULT, 'Measurand SAA'); logs.push({ hole: h, base: h.surveys[0], checked: new Set(), dirty: true, fileName: (it.csvName || fileStem(it.name)) + '.gtl', view: { scales: viewFromFile(h), depth: null }, ghosts: [], corrSet: null, spiralOn: false, env: null }); L = logs[logs.length - 1]; it.t = String(logs.length - 1); made = true; }
+          if (it.t === 'new' && L) { made = true; it.t = String(logs.indexOf(L)); }
           if (!made && !before.has(L)) before.set(L, { hole: cl(L.hole), base: L.hole.surveys.indexOf(L.base), checked: L.hole.surveys.map((x, i) => (L.checked.has(x) ? i : -1)).filter(i => i >= 0), dirty: L.dirty });
           const added = [];
           if (it.kind === 'saa') {
@@ -1781,6 +1812,7 @@ if (typeof document !== 'undefined') (function () {
       }
       lastBatch = { before, aliases: aliasBefore, nBefore, created: logs.slice(nBefore), files: todo.length, added: [...touched.values()].reduce((a, r) => a + r.n, 0), at: Date.now() };
       savePrefs0(); ver++; dlg.close();
+      if (!logs.length) { banner(errs); return; }
       const k = li < 0 ? logs.length - 1 : li; li = -1; activate(k);
       intakeResult([...touched.values()], errs);
     }
@@ -1841,7 +1873,8 @@ if (typeof document !== 'undefined') (function () {
   $('fileGtl').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; const fld = fs.filter(f => /\.(rpp|csv|dat|txt)$/i.test(f.name)), gl = fs.filter(f => !fld.includes(f)); if (fld.length && (logs.length || gl.length)) { (async () => { if (gl.length) await openFiles(gl); handleFiles(fld); })(); } else if (fld.length) handleFiles(fld); else openFiles(fs); };
   $('logtabs').addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const t = e.target.closest('.ltab'); if (!t || e.target.closest('[data-x],[data-nav]')) return; e.preventDefault(); if (+t.dataset.i !== li) activate(+t.dataset.i); setTimeout(() => { const n = $('logtabs').querySelector('.ltab.on'); if (n) n.focus(); }, 0); });
   $('logtabs').addEventListener('click', e => { const x = e.target.closest('[data-x]'); if (x) { closeLog(+x.dataset.x); return; } const t = e.target.closest('.ltab'); if (t && +t.dataset.i !== li) activate(+t.dataset.i); });
-  $('btnImport').onclick = () => $('fileImp').click();
+  $('btnImport').onclick = () => $('fileCsv').click();
+  $('fileCsv').onchange = e => { handleFiles([...e.target.files]); e.target.value = ''; };
   $('fileImp').onchange = e => { handleFiles([...e.target.files]); e.target.value = ''; };
   $('fileDir').onchange = e => { const fs = [...e.target.files].filter(f => !/^\./.test(f.name)); e.target.value = ''; handleFiles(fs); };
   $('fileComb').onchange = async e => {
@@ -1876,7 +1909,7 @@ if (typeof document !== 'undefined') (function () {
     { h: 'Borehole navigation' }, ...[['side', 'Side list'], ['tabs', 'Tabs'], ['float', 'Floating window (drag anywhere)']].filter(([k]) => k !== 'float' || !narrow()).map(([k, l]) => [(navMode() === k ? '● ' : '○ ') + l, () => setNavMode(k)]), { h: 'Help' }, ['Keyboard shortcuts and help…', shortcutsDialog], ['About openTILT…', aboutDialog],
     h && null, h && ['Close this log', () => closeLog(li), 'danger']].filter(x => x !== false && x !== undefined)); };
   $('btnOU').onclick = e => { e.stopPropagation(); menu($('btnOU'), [{ h: 'Open' }, ['Open log(s)…', () => $('btnOpen').click()], ['Open project (.opentilt)…', () => $('fileProj').click()], ['Open linked folder…', openLinkedFolder],
-    { h: 'Update' }, ['Add field readings (.rpp / .csv / SAA)…', () => $('btnImport').click()], ['Update from linked field folder…', updateFromFieldFolder], ['Update from uploaded folder…', () => $('fileDir').click()], lastBatch && ['Undo last field-data update…', () => undoBatch()],
+    { h: 'Update' }, ['Import RST CSV…', () => $('btnImport').click()], ['SAA or legacy RPP…', () => $('fileImp').click()], ['Update from linked field folder…', updateFromFieldFolder], ['Update from uploaded folder…', () => $('fileDir').click()], lastBatch && ['Undo last field-data update…', () => undoBatch()],
     { h: 'Setup' }, ['Linked-folder setup…', linkDialog], prefs.ui.adv && ['Open and keep a link to one file…', openLinked]].filter(Boolean)); };
   $('btnSaveMenu').onclick = e => { e.stopPropagation(); if (!hole) { notify('Open a log first.'); return; } const nd = dirtyLogs().length, lk = !!(logs[li] && logs[li].handle); menu($('btnSave'), [['Save copy of this log (.gtl)', () => { stash(); saveOne(); }], [`Save changed logs (ZIP)${nd ? ` · ${nd} changed` : ''}`, saveZip], null, ['Save project (.opentilt)…', saveProject]]); };
   $('chkGeo').onchange = e => { prefs.showGeo = e.target.checked; savePrefs(); render(); }; $('chkGeo').checked = prefs.showGeo !== false; $('btnColours').onclick = coloursDialog;
@@ -1974,7 +2007,7 @@ if (typeof document !== 'undefined') (function () {
     for (const f of proj) { try { openProject(await f.text()); } catch (x) { notes.push(`${f.name}: ${x.message}`); } }
     const gs2 = others.length ? gs.filter(f => { if (logs.some(L => L.fileName === f.name)) { notes.push(`${f.name}: already open, kept as is.`); return false; } return true; }) : gs;
     try { await openFiles(gs2); } catch (x) { notes.push(`Could not open the log: ${x.message}`); }
-    if (others.length) { try { if (logs.length) await intakeFiles(others, notes); else await importFiles(others); } catch (x) { notes.push(`Import failed: ${x.message}`); } }
+    if (others.length) { try { if (logs.length || others.some(f => /\.csv$/i.test(f.name))) await intakeFiles(others, notes); else await importFiles(others); } catch (x) { notes.push(`Import failed: ${x.message}`); } }
     if (notes.length) banner(notes);
   }
 
@@ -2366,7 +2399,7 @@ if (typeof document !== 'undefined') (function () {
     const H = !!hole, c = (t, run, k, need) => ({ t, run, k: k || '', need }), clickId = id => () => $(id).click();
     const setPt = v => () => { $('ptype').value = v; $('ptype').dispatchEvent(new Event('change', { bubbles: true })); };
     const list = [
-      c('Open log(s)…', clickId('btnOpen')), c('Linked folders (logs and field files)', linkDialog, 'onedrive folder link connect'), c('Update from field files folder', updateFromFieldFolder, 'new csv field onedrive'), c('Open all logs from linked folder', openLinkedFolder, 'onedrive folder'), c('Import .rpp / .csv / SAA…', clickId('btnImport'), 'rpp csv saa dat'), c('Update logs from a folder…', () => $('fileDir').click(), 'batch patch folder drop'), c('Save .gtl', clickId('btnSave'), '', 'hole'),
+      c('Open log(s)…', clickId('btnOpen')), c('Linked folders (logs and field files)', linkDialog, 'onedrive folder link connect'), c('Update from field files folder', updateFromFieldFolder, 'new csv field onedrive'), c('Open all logs from linked folder', openLinkedFolder, 'onedrive folder'), c('Import RST CSV…', clickId('btnImport'), 'csv field'), c('Import SAA or legacy RPP…', clickId('fileImp'), 'rpp saa dat'), c('Update logs from a folder…', () => $('fileDir').click(), 'batch patch folder drop'), c('Save .gtl', clickId('btnSave'), '', 'hole'),
       c('Save project (.opentilt)', saveProject, '', 'hole'), c('Open project (.opentilt)…', () => $('fileProj').click()), 
       c('Monitoring summary', () => summaryDialog(), 'dashboard rates movement', 'hole'), c('Candidate movement zones', () => summaryDialog('zones'), 'shear detect', 'hole'), c('Review latest survey', () => reviewDialog(), 'accept exclude flag qa', 'hole'), c('Review log', reviewLogDialog, '', 'hole'),
       c('Review surveys (data checks, latest survey, decisions)', qaDialog, 'checksum quality', 'hole'), c('QA/QC messages: hidden, alerts or full (Preferences)', prefsDialog, 'hide qa settings clean display'), c('Readings and checksums…', () => readingsDialog(), 'edit', 'hole'), c('Movement analysis', movementDialog, 'compare two surveys direction', 'hole'),
@@ -2409,21 +2442,21 @@ if (typeof document !== 'undefined') (function () {
   function welcomeHtml() {
     return `<div class="welcome"><h2>Welcome to openTILT</h2><p>SI and SAAV preview · Export copies only. Independently verify results. Local recovery data may remain in this browser.</p><p>Inclinometer and SAA data: plot, check, update and report. Start with one of these:</p>
       <div class="cards"><div class="card" tabindex="0" role="button" data-w="open"><span class="i">📂</span><b>Open a log</b><small>A GTILT .gtl file</small></div>
-      <div class="card" tabindex="0" role="button" data-w="add"><span class="i">➕</span><b>Add field data</b><small>RST .rpp / .csv or SAA .dat</small></div>
+      <div class="card" tabindex="0" role="button" data-w="add"><span class="i">➕</span><b>Import RST CSV</b><small>Start or update a metric SI log</small></div>
       <div class="card" tabindex="0" role="button" data-w="dir"><span class="i">🗂️</span><b>Update many holes</b><small>Pick a folder of logs and new readings</small></div></div>
       <ol class="steps"><li><b>Update logs</b> with the new field files</li><li><b>Review Site Overview</b> for overdue or flagged holes</li><li><b>Report or Save</b> a monitoring sheet or a copy of the log</li></ol>
-      <div class="links">You can also drop files or a whole folder anywhere on this page.<br><br><button class="sm" data-w="keys">Keyboard shortcuts</button></div></div>`;
+      <div class="links"><button class="sm" data-w="legacy">Import SAA or legacy RPP</button><br><br>You can also drop files or a whole folder anywhere on this page.<br><br><button class="sm" data-w="keys">Keyboard shortcuts</button></div></div>`;
   }
   function wireWelcome() {
-    const act = { open: () => $('btnOpen').click(), add: () => $('btnImport').click(), dir: () => $('fileDir').click(), keys: () => shortcutsDialog() };
+    const act = { legacy: () => $('fileImp').click(), open: () => $('btnOpen').click(), add: () => $('btnImport').click(), dir: () => $('fileDir').click(), keys: () => shortcutsDialog() };
     $('view').querySelectorAll('[data-w]').forEach(e => { e.onclick = () => act[e.dataset.w](); e.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); act[e.dataset.w](); } }; });
   }
   function shortcutsDialog() {
     dialog('Keyboard shortcuts and tips', `<div class="kb"><kbd>Ctrl + K</kbd><span>Search every command or jump to a hole</span><kbd>F</kbd><span>Focus mode: hide panels, show only the plot</span><kbd>Alt + ↓ / ↑</kbd><span>Next / previous open instrument, in list order (wraps around)</span><kbd>] / [</kbd><span>Jump to the next / previous instrument that is overdue, flagged or has a data check</span><kbd>Ctrl + Z / Y</kbd><span>Undo / redo</span><kbd>?</kbd><span>This list</span><kbd>Right-click</kbd><span>On the plot, with advanced controls on (Preferences): axes, zoom, exclude or flag the latest survey</span><kbd>Double-click</kbd><span>A survey in the list: open its corrections</span><kbd>Drop files</kbd><span>Drop .gtl, .rpp, .csv, .dat or a whole folder anywhere</span></div>
       <p class="hint" style="margin-top:12px">Nothing changes your original files. "Save copy" downloads a new .gtl. QA/QC messages and screen settings are under <b>More → Preferences</b>; advanced options are under <b>More</b>.</p>`, [{ label: 'Close', primary: true }]);
   }
-  function aboutDialog() { dialog('About openTILT', '<p>openTILT reads and writes GTILT .gtl logs, imports RST .rpp / .csv and Measurand SAA .dat data, and gives plots, tables and monitoring summaries. Candidate movement zones, QA flags and rates are screening aids: confirm them against the profiles and your site information.</p><p class="hint">Your original files are never changed.</p>', [{ label: 'Close', primary: true }]); }
-  $('btnHelp').onclick = e => { e.stopPropagation(); menu(e.target, [['Keyboard shortcuts and tips', shortcutsDialog], ['Search every command (Ctrl+K)', palette], ['What is this? (about openTILT)', () => dialog('About openTILT', '<p>openTILT reads and writes GTILT .gtl logs, imports RST .rpp / .csv and Measurand SAA .dat data, and gives plots, tables and monitoring summaries. Candidate movement zones, QA flags and rates are screening aids: confirm them against the profiles and your site information.</p><p class="hint">Your original files are never changed.</p>', [{ label: 'Close', primary: true }])]]); };
+  function aboutDialog() { dialog('About openTILT', '<p>openTILT reads and writes GTILT .gtl logs, imports RST .csv / legacy .rpp and Measurand SAA .dat data, and gives plots, tables and monitoring summaries. Candidate movement zones, QA flags and rates are screening aids: confirm them against the profiles and your site information.</p><p class="hint">Your original files are never changed.</p>', [{ label: 'Close', primary: true }]); }
+  $('btnHelp').onclick = e => { e.stopPropagation(); menu(e.target, [['Keyboard shortcuts and tips', shortcutsDialog], ['Search every command (Ctrl+K)', palette], ['What is this? (about openTILT)', () => dialog('About openTILT', '<p>openTILT reads and writes GTILT .gtl logs, imports RST .csv / legacy .rpp and Measurand SAA .dat data, and gives plots, tables and monitoring summaries. Candidate movement zones, QA flags and rates are screening aids: confirm them against the profiles and your site information.</p><p class="hint">Your original files are never changed.</p>', [{ label: 'Close', primary: true }])]]); };
   document.addEventListener('keydown', e => { if (e.key !== '?') return; const t = e.target; if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return; if (document.querySelector('.ov')) return; shortcutsDialog(); });
   /* plot size */
   const zoomApply = () => { const z = +prefs.ui.pz || 1, v = $('view'); if (z === 1) { v.removeAttribute('data-z'); v.style.removeProperty('--pz'); } else { v.setAttribute('data-z', '1'); v.style.setProperty('--pz', z); } $('zoomSel').value = String(z); };
