@@ -45,3 +45,51 @@ assert.equal(core.writeGtl(sample),spaced)
 sample.surveys[0].data[0][0] = 321
 assert.equal(core.readGtl(core.writeGtl(sample)).surveys[0].data[0][0],321)
 console.log('Passed sensitivity separation, correction isolation and GTL spacing checks.')
+
+// Source and destination counts are separate from probe adjustment fields.
+const metric = core.newHoleFromSaa('SYNTH',2,500,12500,'')
+metric.header[2] = ''
+assert.deepEqual(core.scaleImport(metric,rpp),rpp.raw)
+assert.throws(()=>core.addImported(metric,{...rpp,raw:[...rpp.raw,rpp.raw[0]]},'01032020','1200','extra.rpp'),/readings/)
+assert.equal(metric.surveys.length,0)
+metric.header[11] = '25000'
+assert.deepEqual(core.scaleImport(metric,rpp)[0],[12,-12,8,-8])
+metric.header[11] = '12500'
+const zero = core.addImported(metric,{data:[[0,0,0,0],[0,0,0,0]]},'01012020','1200','base')
+const current = core.addImported(metric,{data:[[160,-140,210,-190],[0,0,0,0]]},'01022020','1200','second')
+assert.deepEqual(core.checksum(current,0),[20,0])
+assert.deepEqual(core.checksum(current,1),[20,0])
+assert.equal(core.resultant(metric,current,zero,core.newOpt(),0).r[0],5)
+const prn = [
+  'Hole No. SYNTH  Direction A          Direction B',
+  '                    Zone 1    Zone 2    Zone 1    Zone 2',
+  '                             .25/.75             .25/.75',
+  '01012020 0  0 0  0 0',
+  '01022020 1  0 3  0 4'
+].join('\n')
+const both = core.parseGtiltOut(prn)
+assert.deepEqual(both.map(b=>b.dir),[0,1])
+assert.equal(both[1].rows[1].rate,null)
+assert.equal(both[1].rows[1].disp[1],4)
+const compare = b => core.compareReference(metric,zero,core.newOpt(),b)
+for (const b of both) {
+  const result = compare(b)
+  assert.equal(result.matched,2)
+  assert.equal(result.zones.length,1)
+  assert.equal(result.zones[0].z,1)
+  assert.equal(result.zones[0].maxDisp,0)
+  assert.equal(result.zones[0].maxRate,null)
+}
+assert.equal(metric.ranges.length,0)
+const outside = compare({...both[0],labels:[null,'0.25/8.5']})
+assert.equal(outside.missing,1)
+assert.equal(outside.zones.length,0)
+const empty = compare({...both[0],rows:both[0].rows.map(r=>({...r,date:'1999-01-01'}))})
+assert.equal(empty.zones.length,0)
+const single = core.parseGtiltOut('Hole No. SYNTH Direction B\n.25/.75\n01022020 1 4 4')
+assert.equal(single[0].rows[0].rate[0],4)
+assert.equal(compare(single[0]).zones[0].maxRate,0)
+const malformed = core.parseGtiltOut(prn+'\n01032020 2 0 bad 0 4')
+assert.equal(malformed[1].rejected,1)
+console.log('Passed RPP scaling, checksums, resultant, paired PRN and single-axis rate checks.')
+
