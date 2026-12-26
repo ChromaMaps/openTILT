@@ -22,10 +22,11 @@ console.log('Passed synthetic axis, order, GTL round-trip and invalid input chec
 
 const rpp = core.readRpp([
   'SENSITIVITY FACTOR A = +0', 'SENSITIVITY FACTOR B = +1',
-  '0.5 A0 3 B0 2','A180 -3 B180 -2','1 A0 2 B0 4','A180 -2 B180 -4'
+  '+0.5 A0 +00003 B0 +00002','A180 -3 B180 -2','1 A0 2 B0 4','A180 -2 B180 -4'
 ].join('\n'))
 parsed.surveys[0].head[3] = 'CALA=.005 CALB=-.002'
 parsed.surveys[0].head[5] = 'DEMO-OLD'
+assert.deepEqual(rpp.raw[0],[3,-3,2,-2])
 const added = core.addImported(parsed,rpp,'01022020','1200','demo.rpp')
 assert.deepEqual(added.sensitivity,['+0','+1'])
 assert.equal(added.head[5],'')
