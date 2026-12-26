@@ -27,6 +27,14 @@ Keep using gTILT alongside openTILT. Preserve original GTL files and exchange se
 
 The hole constant, raw RPP sensitivity inputs and survey calibration corrections are distinct. Search for **Probe sensitivity** to inspect them. Raw RPP A/B values remain in the portable project and recovery snapshot. A GTL copy alone does not carry this extra project metadata. New RPP imports start without the preceding survey's correction text or probe serial. Review corrections after each import, including repeat readings with the same probe. Verify prior imports from earlier builds. No automatic sensitivity conversion is assumed.
 
+### Compare time plots
+
+Open one GTL log, select its baseline and processing settings, then use **Search → Compare with GTILT output**. Select the corresponding PRN or OUT export. Check the hole ID, axes and baseline. Paired displacement exports use separate A and B columns. A single-direction displacement/rate export also supports rate differences. Explicit depth labels take priority for this comparison only. Missing surveys and unavailable zones remain unresolved. Agreement within rounding applies only to the listed displacements printed to three decimals. It does not validate an entire log, rate series or correction model.
+
+### Import changes
+
+For metric RPP imports with 0.5 m spacing, the preview now retains source counts for a 12500 hole constant and uses four times the counts for a 25000 constant. The latter has limited reference coverage. These are storage conventions observed in historical files, independent of the probe sensitivity fields. Verify against a known survey before use. Other conventions remain unverified. Row-count mismatches stop the affected RPP import without padding or trimming. Check previously imported surveys against original data, especially 12500 logs. The update does not rewrite existing projects or logs.
+
 ## Agreed design direction
 
 - Redesign the desktop workspace around region → pipeline → slope → instrument, with a portable project file and local autosave.
