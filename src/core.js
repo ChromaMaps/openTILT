@@ -1,0 +1,996 @@
+
+const RPP_TO_GTL = 4;          // .gtl stored reading = .rpp count x 4
+const CSV_TO_GTL = 25000 * 4;  // .gtl stored reading = RST csv value x 100000
+const SAA_C_DEFAULT = 12500;   // GTILT Plus convention for SAA data: 12500 units for a 30 degree tilt
+const HEAD_LINES = 13;
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+function bytesToText(u8) { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return s; }
+function textToBytes(s) { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 255; return u; }
+
+/* survey time: subheader line 2 (start time). Older GTILT/DM2PC sets leave it blank and put the time in line 3 (finish time).
+   Text that is not a plain hhmm number (e.g. "9:9:") counts as no time. */
+function surveyTime(s) { const a = (s.head[1] || '').trim(), b = (s.head[2] || '').trim(); return /^\d{1,4}$/.test(a) ? a : (!a && /^\d{3,4}$/.test(b) ? b : ''); }
+function surveyWhen(s) {
+  const d = (s.head[0] || '').trim();
+  if (!/^\d{8}$/.test(d)) return null;
+  const m = +d.slice(0, 2), day = +d.slice(2, 4), y = +d.slice(4);
+  const dt = new Date(y, m - 1, day);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== day) return null;
+  const t = parseInt(surveyTime(s) || '0', 10);
+  if (!isNaN(t) && t % 100 < 60 && t < 2400) {
+    const hh = Math.floor(t / 100), mm = t % 100;
+    dt.setHours(hh, mm);
+    /* daylight-saving gap (e.g. 02:00-02:59 on the spring-forward day): that wall time does not exist locally and JS would
+       move it an hour on, onto real readings. SAA loggers often keep standard time, so such readings are real: place them
+       in the last minute before the gap, in order, so they stay distinct. Labels are built from the stored text, not from this. */
+    if (dt.getHours() !== hh && dt.getDate() === day) { const g = new Date(y, m - 1, day, hh - 1, 59, 0); g.setSeconds(Math.min(59, mm)); return g; }
+  }
+  return dt;
+}
+const pad2 = n => String(n).padStart(2, '0');
+function surveyShort(s) { const w = surveyWhen(s); return w ? `${w.getDate()} ${MONTHS[w.getMonth()]} ${w.getFullYear()}` : `invalid date '${s.head[0].trim()}'`; }
+function surveyLabel(s) { const w = surveyWhen(s); if (!w) return `[invalid date '${s.head[0].trim()}'] ${s.head[1].trim()}`; const t = parseInt(surveyTime(s) || '0', 10) || 0; return `${surveyShort(s)}  ${pad2(Math.floor(t / 100))}:${pad2(t % 100)}`; }
+function surveySerial(s) { return s.head.length > 5 ? s.head[5].trim() : ''; }
+
+const holeName = h => h.header[0].trim();
+const holeSite = h => h.header[3].trim();
+const holeUnits = h => h.header[4].trim().toUpperCase();
+const holeInterval = h => parseFloat(h.header[5]);
+const holeOffset = h => { const v = parseFloat(h.header[6]); return isNaN(v) && /^\s*m?\s*$/i.test(h.header[6] || '') ? 0 : v; };   // GTILT leaves it as "m" when the top offset is zero
+const holeN = h => parseInt(h.header[7].trim().split(/\s+/)[0], 10);
+const holeConst = h => parseFloat(h.header[11]);
+const hdrElev = h => { const m = /^\s*(-?\d+(?:\.\d+)?)\s*m?\s*$/i.exec(h.header[9] || ''); return m ? m[1] : ''; };   // GTILT header line 10: reference elevation, e.g. "100.000m"
+const holeK = h => holeInterval(h) * 1000 / (4 * holeConst(h));   // mm per count of (A+ - A-)
+
+function isDataLine(l) { const t = l.trim().split(/\s+/); return t.length === 4 && t.every(x => /^-?\d+$/.test(x)); }
+
+
+const isMarkLine = l => l !== undefined && l.trim().length <= 1 && !isDataLine(l);
+const looksLikeDate = l => /^\s*\d{6,8}\s*$/.test(l || '');
+function readGtl(text) {
+  const nl = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(nl);
+  if (lines.length < HEAD_LINES + 2 || !isMarkLine(lines[HEAD_LINES]) || !looksLikeDate(lines[HEAD_LINES + 1]))
+    throw new Error('This does not look like a GTILT .gtl file (no survey after the 13 header lines).');
+  const h = { header: lines.slice(0, HEAD_LINES), surveys: [], trailer: [], newline: nl, warnings: [], ranges: [], rangesDirty: false };
+  if (!(holeN(h) > 0) || !(holeInterval(h) > 0) || !(holeConst(h) > 0) || isNaN(holeOffset(h)))
+    throw new Error('Could not read the numbers in the .gtl header.');
+  let sp = lines.findIndex(l => l.startsWith('SPIRAL='));
+  if (sp < 0) throw new Error('No "SPIRAL=" trailer found; the file looks truncated.');
+  h.trailer = lines.slice(sp);
+  /* survey starts: every "*" line, plus "T"/blank mark lines that follow the last reading of a survey and precede a date.
+     Within a survey the readings are the trailing 4-number lines (as before), so odd comment lines cannot break it. */
+  const n = holeN(h), marks = {}, starts = [];
+  for (let i = HEAD_LINES; i < sp; i++) {
+    const l = lines[i];
+    if (l.trim() === '*' || (i === HEAD_LINES) || (isMarkLine(l) && looksLikeDate(lines[i + 1]) && isDataLine(lines[i - 1]))) starts.push(i);
+  }
+  starts.push(sp);
+  for (let k = 0; k + 1 < starts.length; k++) {
+    const mark = lines[starts[k]], block = lines.slice(starts[k] + 1, starts[k + 1]);
+    let e = block.length; while (e > 0 && block[e - 1].trim() === '') e--;          // stray blank lines after the readings
+    let j = e; while (j > 0 && isDataLine(block[j - 1])) j--;
+    const s = { head: block.slice(0, j), data: block.slice(j, e).map(l => l.trim().split(/\s+/).map(Number)) };
+    if (e < block.length) s.post = block.slice(e);
+    if (mark !== '*') { s.mark = mark; const mk = mark.trim() || '(blank)'; marks[mk] = (marks[mk] || 0) + 1; }
+    if (s.data.length !== n) h.warnings.push(`Survey ${surveyLabel(s)} has ${s.data.length} readings, header says ${n}.`);
+    h.surveys.push(s);
+  }
+  if (!h.surveys.length) throw new Error('No surveys found in this .gtl file.');
+  h.marks = marks;
+  const declared = parseInt(lines[12].trim().split(/\s+/)[0], 10);
+  if (declared !== h.surveys.length) h.warnings.push(`Header says ${declared} surveys but ${h.surveys.length} were found.`);
+  const bad = h.surveys.filter(s => !surveyWhen(s));
+  for (const s of bad.slice(0, 5)) h.warnings.push(`A survey has the date field '${s.head[0].trim()}' (time ${s.head[1].trim()}), which is not a valid MMDDYYYY date. Use the "Fix date" button next to it in the list.`);
+  if (bad.length > 5) h.warnings.push(`...and ${bad.length - 5} more surveys with invalid dates.`);
+  if (holeUnits(h) !== 'M') h.warnings.push(`Units are "${holeUnits(h)}". Only metric files have been verified.`);
+  parseTrailer(h); parseStrat(h);
+  h.fileScales = h.scales ? JSON.parse(JSON.stringify(h.scales)) : null;
+  h.scalesDirty = false;
+  return h;
+}
+
+/* GTILT "Draw" items, kept after STRAT=N in the trailer (learned from a file GTILT saved with one line and one label):
+     STRAT=1 /  2  / per item: "x1 y1 x2 y2 a b" (10-wide numbers, 3 decimals; two integers) then a text line.
+   x is in plot millimetres, y on the plot's depth axis (negative depth, or elevation when the header has one).
+   A label has x2 = y2 = 0 and its text; a line has empty text. The two integers are 0 in every file seen so far. */
+function parseStrat(h) {
+  h.gdraw = []; h.stratBad = false; h.stratAt = h.trailer.findIndex(l => /^STRAT=/.test(l));
+  if (h.stratAt < 0) return;
+  const n = parseInt((h.trailer[h.stratAt + 1] || '').trim(), 10); if (!/^STRAT=[1-9]/.test(h.trailer[h.stratAt])) return;
+  if (!(n > 0)) { h.stratBad = true; return; }
+  /* a block that does not read cleanly is never rewritten (stratBad), so GTILT's own drawings cannot be lost */
+  if (h.stratAt + 1 + 2 * n >= h.trailer.length) h.stratBad = true;
+  for (let k = 0, i = h.stratAt + 2; k < n && i < h.trailer.length; k++, i += 2) {
+    const v = h.trailer[i].trim().split(/\s+/).map(Number); if (v.length < 4 || v.slice(0, 4).some(isNaN)) { h.gdraw = []; h.stratBad = true; return; }
+    h.gdraw.push({ x1: v[0], y1: v[1], x2: v[2], y2: v[3], a: v[4] || 0, b: v[5] || 0, text: h.trailer[i + 1] || '', raw: h.trailer[i] + '\n' + (h.trailer[i + 1] || '') });
+  }
+}
+const gnum = v => (+v).toFixed(3).padStart(10);
+const gdrawLine = d => `${gnum(d.x1)}${gnum(d.y1)}${gnum(d.x2)}${gnum(d.y2)}${String(d.a | 0).padStart(8)}${String(d.b | 0).padStart(3)}`;
+const gdrawKey = d => d.raw || gdrawLine(d) + '\n' + (d.text || '');
+function fmtRow(r) { return r.map(v => v < 0 ? String(v) : ' ' + v).join(' ') + ' '; }
+function fmtNum(x) { let s = String(x); if (s.startsWith('0.')) s = s.slice(1); else if (s.startsWith('-0.')) s = '-' + s.slice(2); return s.startsWith('-') ? s : ' ' + s; }
+function valueLineIdx(h) {
+  const idx = [];
+  for (let i = 2; i < h.trailer.length; i++) { const t = h.trailer[i].trim(); if (t.startsWith('STRAT')) break; if (t !== '') idx.push(i); }
+  return idx;
+}
+
+/* Trailer values (14 non-blank lines after SPIRAL=/name): CD A,B | ID A,B | AP A,B | DT range tops x3 | DT range bottoms x3 | DT y max,min */
+function parseTrailer(h) {
+  const idx = valueLineIdx(h);
+  h.scales = null; h.ranges = [];
+  if (idx.length !== 14) return;
+  const v = idx.map(i => parseFloat(h.trailer[i]));
+  if (v.some(isNaN)) return;
+  h.scales = { cd: [v[0], v[1]], id: [v[2], v[3]], ap: [v[4], v[5]], dty: [v[12], v[13]] };
+  for (let i = 0; i < 3; i++) if (Math.abs(v[9 + i] - v[6 + i]) > 1e-9) h.ranges.push([v[6 + i], v[9 + i]]);
+}
+function writeGtl(h) {
+  const trailer = h.trailer.slice();
+  const idx = valueLineIdx(h);
+  if (idx.length === 14) {
+    if (h.rangesDirty) {
+      const rs = h.ranges.slice(0, 3); while (rs.length < 3) rs.push([0.1, 0.1]);
+      const vals = rs.map(r => r[0]).concat(rs.map(r => r[1]));
+      for (let i = 0; i < 6; i++) trailer[idx[6 + i]] = fmtNum(vals[i]);
+    }
+    if (h.scalesDirty && h.fileScales) {
+      const f = h.fileScales, vals = [f.cd[0], f.cd[1], f.id[0], f.id[1], f.ap[0], f.ap[1]];
+      for (let i = 0; i < 6; i++) trailer[idx[i]] = fmtNum(vals[i]);
+      trailer[idx[12]] = fmtNum(f.dty[0]); trailer[idx[13]] = fmtNum(f.dty[1]);
+    }
+  }
+  const header = h.header.slice();
+  if (h.surveys.length && holeN(h) !== h.surveys[0].data.length && h.surveys.every(x => x.data.length === h.surveys[0].data.length)) header[7] = header[7].replace(/^\s*\d+/, ' ' + h.surveys[0].data.length);
+  if (parseInt(header[12].trim(), 10) !== h.surveys.length) header[12] = ' ' + h.surveys.length + ' ';
+  const out = header.slice();
+  for (const s of h.surveys) { out.push(s.mark !== undefined ? s.mark : '*'); out.push(...s.head); for (const r of s.data) out.push(fmtRow(r)); if (s.post) out.push(...s.post); }
+  /* drawings to write (set by the app when geology is saved for GTILT); otherwise the STRAT block is written back as read */
+  if (h.stratOut) {
+    const at = trailer.findIndex(l => /^STRAT=/.test(l)), tail = [];
+    if (h.stratOut.length) { tail.push('STRAT=1', ' ' + h.stratOut.length + ' '); for (const d of h.stratOut) { const r = (d.raw || (gdrawLine(d) + '\n' + (d.text || ''))).split('\n'); tail.push(r[0], r[1] || ''); } }
+    else tail.push('STRAT=0');
+    tail.push('');
+    if (at >= 0) trailer.splice(at, trailer.length - at, ...tail); else { if (trailer[trailer.length - 1] === '') trailer.pop(); trailer.push(...tail); }
+  }
+  out.push(...trailer);
+  return out.join(h.newline);
+}
+
+/* ---- importers: RST .rpp and .csv ---- */
+function readRpp(text) {
+  const lines = text.split(/\r?\n/);
+  const meta = {}, rows = []; let pending = null;
+  const A = /^\s*([+-]?\d+(?:\.\d+)?)\s+A0\s+(-?\d+)\s+B0\s+(-?\d+)\s*$/, B = /^\s*A180\s+(-?\d+)\s+B180\s+(-?\d+)\s*$/;
+  for (const ln of lines) {
+    let m = A.exec(ln);
+    if (m) { pending = [parseFloat(m[1]), +m[2], +m[3]]; continue; }
+    m = B.exec(ln);
+    if (m && pending) { rows.push([Math.abs(pending[0]), pending[1], +m[1], pending[2], +m[2]]); pending = null; continue; }
+    const e = ln.indexOf('=');
+    if (e > 0) meta[ln.slice(0, e).trim().toUpperCase()] = ln.slice(e + 1).trim();
+  }
+  if (!rows.length) throw new Error('No readings found. Is this an RST .rpp file?');
+  rows.sort((a, b) => a[0] - b[0]);
+  const raw = rows.map(r => r.slice(1));
+  const data = raw.map(r => r.map(v => v * RPP_TO_GTL));
+  const warnings = [];
+  for (const k of ['ROTATIONAL CORR A', 'ROTATIONAL CORR B', 'SENSITIVITY FACTOR A', 'SENSITIVITY FACTOR B'])
+    if (Math.abs(parseFloat(meta[k] || '0')) > 0 && !(/SENSITIVITY/.test(k) && parseFloat(meta[k]) === 12500)) warnings.push(`${k} is ${meta[k]}; this app does not apply it.`);   // 12500 = the standard factor the scaling already assumes
+  let date = '', time = '';
+  const m = /(\d+):(\d+):\d+\s+(\d+)\s+(\w+)\s+(\d{4})/.exec(meta['TIME'] || '');
+  if (m) { const mi = MONTHS.findIndex(x => x.toLowerCase() === m[4].slice(0, 3).toLowerCase()); if (mi >= 0) { date = pad2(mi + 1) + pad2(+m[3]) + m[5]; time = pad2(+m[1]) + pad2(+m[2]); } }
+  return { data, raw, kind: 'rpp', date, time, serial: (meta['PROBE SER #'] || '').trim(), holeId: (meta['HOLE #'] || '').trim(), site: (meta['PROJECT'] || '').trim(), warnings };
+}
+function readRstCsv(text) {
+  const lines = text.split(/\r?\n/);
+  let date = '', time = '', serial = '', reel = '', holeId = '', site = '', interval = NaN, units = ''; const rows = [], warnings = []; let inData = false;
+  for (const ln of lines) {
+    const p = ln.split(',').map(x => x.trim());
+    if (!p[0]) continue;
+    if (/^File Type$/i.test(p[0]) && /spiral/i.test(p[1] || '')) throw new Error('This is an RST spiral (probe twist) survey, not inclinometer readings, so it cannot be added as a survey. Spiral data is not used by openTILT.');
+    if (p[0].startsWith('Depth') && p.length >= 5 && p[1].includes('Face')) { inData = true; continue; }
+    if (inData) { const v = p.slice(0, 5).map(parseFloat); if (v.length === 5 && v.every(x => !isNaN(x))) rows.push([Math.abs(v[0]), v[1], v[2], v[3], v[4]]); continue; }
+    if (p[0].startsWith('Reading Date') && p.length >= 3) {
+      const d = p[1].split('/'), t = p[2].split(':');
+      if (d.length === 3 && t.length >= 2) { date = pad2(+d[0]) + pad2(+d[1]) + d[2]; time = pad2(+t[0]) + pad2(+t[1]); }
+    } else if (p[0].startsWith('Probe Serial')) serial = (p[1] || '').slice(0, 6);   // GTILT keeps the first 6 characters
+    else if (p[0].startsWith('Reel Serial')) reel = (p[1] || '').slice(0, 6);
+    else if (/^Borehole/i.test(p[0]) && p[1]) holeId = p[1];
+    else if (/^Site/i.test(p[0]) && p[1]) site = p[1];
+    else if (/^Interval$/i.test(p[0])) interval = parseFloat(p[1]);
+    else if (/^Reading Units$/i.test(p[0])) units = (p[1] || '').toLowerCase();
+    else if (p[0].startsWith('Offset Correction') && Math.abs(parseFloat(p[1])) > 0) warnings.push(`Offset Correction is ${p[1]}; this app does not apply it.`);
+  }
+  if (!rows.length) throw new Error('No readings found. Is this an RST .csv file?');
+  rows.sort((a, b) => a[0] - b[0]);
+  const raw = rows.map(r => r.slice(1));
+  const data = raw.map(r => r.map(v => Math.round(v * CSV_TO_GTL)));
+  if (units && units !== 'meters' && units !== 'metres' && units !== 'm') warnings.push(`Reading Units are "${units}"; only "meters" files have been checked against GTILT.`);
+  return { data, raw, kind: 'csv', interval, units, date, time, serial, reel, holeId, site, warnings };
+}
+
+function scaleImport(h, imp) {
+  if (!imp.raw || !imp.kind) return imp.data;
+  const C = holeConst(h), L = holeInterval(h);
+  if (imp.kind === 'rpp') return imp.raw.map(r => r.map(v => Math.round(v * 2 * C / 12500)));
+  const Lf = imp.interval > 0 ? imp.interval : L;
+  return imp.raw.map(r => r.map(v => Math.round(v * 2 * C / Lf)));
+}
+function addImported(h, imp, date, time, name) {
+  if (imp.raw && imp.kind) {
+    if (imp.kind === 'csv' && imp.interval > 0 && Math.abs(imp.interval - holeInterval(h)) > 1e-6)
+      throw new Error(`${name} has a ${imp.interval} m reading interval but this hole uses ${holeInterval(h)} m.`);
+    imp = Object.assign({}, imp, { data: scaleImport(h, imp) });
+  }
+  if (imp.raw && imp.kind && imp.data.length > holeN(h) && imp.data.length - holeN(h) <= 4) {
+    // Keep top readings when trimming extra rows.
+    const extra = imp.data.length - holeN(h);
+    imp = Object.assign({}, imp, { data: imp.data.slice(0, holeN(h)) });
+    if (imp.warnings) imp.warnings.push(`${extra} extra reading${extra > 1 ? 's' : ''} at the bottom of the file ${extra > 1 ? 'were' : 'was'} left out (this hole has ${holeN(h)}), as GTILT does.`);
+  }
+  if (imp.data.length !== holeN(h)) throw new Error(`${name} has ${imp.data.length} readings but this hole has ${holeN(h)}.`);
+  if (imp.raw && imp.kind && imp.warnings && h.surveys.length) {
+    // guard against a wrong conversion factor: compare the face sums with the latest survey
+    const prev = h.surveys[h.surveys.length - 1].data, med = a => { a = a.filter(x => x > 0).sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; };
+    const m0 = med(prev.map(r => Math.abs(r[0] - r[1]) + Math.abs(r[2] - r[3]))), m1 = med(imp.data.map(r => Math.abs(r[0] - r[1]) + Math.abs(r[2] - r[3])));
+    if (m0 > 0 && m1 > 0 && (m1 / m0 > 1.6 || m1 / m0 < 0.62)) imp.warnings.push(`The readings are about ${(m1 / m0).toFixed(1)}× the size of the previous survey's. Check the probe, the file type and the hole constant (${holeConst(h)}) before using this survey.`);
+  }
+  const tpl = h.surveys.length ? h.surveys[h.surveys.length - 1].head : null;
+  // .csv: a clean header like GTILT writes (date, time, probe, reel); other kinds copy the last survey's header as before
+  const head = imp.kind === 'csv' ? new Array(tpl && tpl.length >= 8 ? tpl.length : 14).fill('')
+    : tpl ? tpl.slice() : ['', '', '', '', '', '', '', '', '', '', '', 'CN', '', ''];
+  const s = { head, data: imp.data };
+  s.head[0] = date; s.head[1] = time;
+  if (s.head.length > 5 && imp.serial) s.head[5] = imp.serial;
+  if (imp.kind === 'csv' && s.head.length > 6) s.head[6] = imp.reel || '';
+  if (imp.desc && s.head.length > 12) s.head[s.head.length - 2] = imp.desc;
+  s.head[s.head.length - 1] = 'This set imported from ' + name;
+  h.surveys.push(s);
+  return s;
+}
+
+/* ---- Measurand SAA data (SAASuite "Atlas_3" .dat files) ----
+   Each dataset: "YYYY-MM-DD hh:mm:ss",index,segment_mm,flag, then x,y,z (mm,mm,m) for every point of the
+   string. Conversion follows Mitre's note "Importing Measurand SAA data into Gtilt Plus": the difference in
+   x (or y) between neighbouring points is the tilt of one segment, stored as an A0/A180 (B0/B180) pair,
+   using 12500 units for a 30 degree tilt unless the hole already has its own constant. */
+const SAA_RAW_MSG = 'This is raw datalogger output (a Campbell TOA5 table of accelerometer counts), not SAA coordinates. ' +
+  'It has to be processed in Measurand SAASuite first (which needs that array\'s calibration file) and exported as an ' +
+  'Atlas_3 .dat file. That processed file is what openTILT imports.';
+const stripBom = t => t.replace(/^(\ufeff|\u00ef\u00bb\u00bf)/, '');   // UTF-8 byte-order mark (read as text or as bytes)
+const looksLikeAtlas3 = text => /^\s*"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}"\s*,/.test(stripBom(text.slice(0, 300)));
+const looksLikeRawSaa = text => { const h = text.slice(0, 1500); return /^\s*"?TOA5/.test(h) || /ACC_VALUES/.test(h); };
+
+function parseAtlas3(text) {
+  if (looksLikeRawSaa(text)) { const e = new Error(SAA_RAW_MSG); e.raw = true; throw e; }
+  const recs = [];
+  for (const ln of stripBom(text).split(/\r?\n/)) {
+    const t = ln.trim(); if (!t) continue;
+    if (t[0] === '"') recs.push(t);
+    else if (recs.length) { const k = recs.length - 1; recs[k] += (recs[k].endsWith(',') ? '' : ',') + t; }
+  }
+  if (!recs.length || !looksLikeAtlas3(recs[0]))
+    throw new Error('No SAA datasets found. openTILT reads Measurand Atlas_3 .dat files, where each dataset starts with a quoted "YYYY-MM-DD hh:mm:ss" time stamp.');
+  const ds = [];
+  for (const r of recs) {
+    const tok = r.split(',').map(s => s.trim());
+    const m = /^"(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})"$/.exec(tok[0]);
+    const d = { stamp: m ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}:${m[6]}` : tok[0], parts: m ? m.slice(1, 7).map(Number) : null, seg: parseFloat(tok[2]), ok: false, why: '' };
+    const vals = tok.slice(4).filter(s => s !== '').map(Number);
+    if (!m) d.why = 'unreadable time stamp';
+    else if (vals.length < 6 || vals.length % 3) d.why = 'incomplete coordinates';
+    else if (vals.some(v => !isFinite(v))) d.why = 'contains NaN';
+    else { d.x = vals.filter((_, i) => i % 3 === 0); d.y = vals.filter((_, i) => i % 3 === 1); d.z = vals.filter((_, i) => i % 3 === 2); d.ok = true; }
+    ds.push(d);
+  }
+  const good = ds.filter(d => d.ok);
+  if (!good.length) throw new Error('None of the datasets in this file could be read (' + ds[0].why + ').');
+  const cnt = {}; good.forEach(d => { cnt[d.x.length] = (cnt[d.x.length] || 0) + 1; });
+  const npoints = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+  ds.forEach(d => { if (d.ok && d.x.length !== npoints) { d.ok = false; d.why = `${d.x.length} points instead of ${npoints}`; } });
+  { const seen = new Map(); ds.forEach((d, i) => { if (!d.ok) return; if (seen.has(d.stamp)) { d.ok = false; d.why = `same time stamp as dataset ${seen.get(d.stamp) + 1}`; } else seen.set(d.stamp, i); }); }   // repeated datasets (files appended twice)
+  let seg = NaN;
+  const withSeg = ds.find(d => d.ok && d.seg >= 50 && d.seg <= 5000);
+  if (withSeg) seg = withSeg.seg;
+  else {
+    const z = ds.find(d => d.ok).z, dz = [];
+    for (let i = 1; i < z.length; i++) dz.push(Math.abs(z[i] - z[i - 1]) * 1000);
+    dz.sort((a, b) => a - b);
+    const med = dz[Math.floor(dz.length / 2)], std = [100, 150, 250, 300, 500, 600, 1000, 1500, 2000, 3000];
+    const near = std.reduce((a, b) => Math.abs(b - med) < Math.abs(a - med) ? b : a);
+    seg = Math.abs(near - med) / near < 0.03 ? near : Math.round(med);
+  }
+  // Validate full 3-D segment lengths. Vertical Z spacing alone is shorter on inclined segments.
+  const geometry = d => {
+    const lengths = [];
+    for (let i = 1; i < d.x.length; i++) lengths.push(Math.hypot(d.x[i]-d.x[i-1], d.y[i]-d.y[i-1], (d.z[i]-d.z[i-1])*1000));
+    return lengths;
+  };
+  for (const d of ds) if (d.ok) {
+    const lens = geometry(d), bad = lens.findIndex(v => !Number.isFinite(v) || Math.abs(v-seg) > Math.max(5, seg*0.08));
+    if (bad >= 0) { d.ok = false; d.why = `segment ${bad+1} has ${lens[bad].toFixed(1)} mm 3D length (expected ${seg} mm)`; }
+    else if (Math.abs(d.seg-seg) > 0.01*seg && Number.isFinite(d.seg)) { d.ok = false; d.why = `declared interval ${d.seg} mm differs from ${seg} mm`; }
+  }
+  if (!ds.some(d => d.ok)) throw new Error('SAA geometry validation failed: coordinate spacing disagrees with the segment length.');
+  return { datasets: ds, npoints, segMm: seg, nOk: ds.filter(d => d.ok).length };
+}
+/* One dataset -> rows [A0, A180, B0, B180], top segment first (the order used in .gtl surveys).
+     V22: for SAAV top-origin coordinates, use lower-minus-upper coordinate change so the synthetic A/B signs match GTILT displacement orientation. */
+function saaToReadings(d, C, Lmm, firstIsBase) {
+  const n = d.x.length - 1, rows = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let dx, dy;
+    if (firstIsBase) { const j = n - i; dx = d.x[j] - d.x[j - 1]; dy = d.y[j] - d.y[j - 1]; }
+    else { dx = d.x[i + 1] - d.x[i]; dy = d.y[i + 1] - d.y[i]; }
+    const Da = Math.round(4 * C * dx / Lmm), Db = Math.round(4 * C * dy / Lmm);   // A0 - A180 (B0 - B180)
+    const a0 = Math.floor(Da / 2), b0 = Math.floor(Db / 2);
+    rows[i] = [a0, a0 - Da, b0, b0 - Db];
+  }
+  return rows;
+}
+function saaStamp(d) { const p = d.parts; return { date: pad2(p[1]) + pad2(p[2]) + p[0], time: pad2(p[3]) + pad2(p[4]) }; }
+function newHoleFromSaa(name, n, Lmm, C, site) {
+  const h = {
+    header: [name, '', 'Imported from Measurand SAA data', site || '', 'M', String(+(Lmm / 1000).toFixed(4)), '0 m',
+      ' ' + n + '    ..' + ' '.repeat(21), 'M', 'm', '', String(C), ' 0 '],
+    surveys: [],
+    trailer: ['SPIRAL=0', name, ' 60', ' 60', '', '', ' 30', ' 30', '', '', ' 500', ' 500', '', '',
+      ' .1', ' .1', ' .1', ' .1', ' .1', ' .1', ' 30', '-30', '', '', '', '', '', 'STRAT=0', ''],
+    newline: '\r\n', warnings: [], ranges: [], rangesDirty: false
+  };
+  parseTrailer(h); h.fileScales = JSON.parse(JSON.stringify(h.scales)); h.scalesDirty = false; h.scalesDefault = true;   // placeholder scales: not applied to the plots, replaced on save
+  return h;
+}
+
+
+/* ---- corrections: stored GTILT-style as text in the subheader "Corrections" field ----
+   ZA=10 ZB=-3 ROTA=.009 ROTB=0 CALA=.01 CALB=0 CMP!   (CMP! switches casing compression on; its pattern lives in Remarks1) */
+
+const CORR_FIELD = { idx: 3 };              // Corrections = subheader line 4
+const REMARK1 = 12;
+const CORR_KEYS = ['ZA', 'ZB', 'ROTA', 'ROTB', 'CALA', 'CALB'];
+function parseCorr(s) {
+  const txt = (s.head[CORR_FIELD.idx] || ''), c = { ZA: 0, ZB: 0, ROTA: 0, ROTB: 0, CALA: 0, CALB: 0, cmp: false, other: [] };
+  for (const tok of txt.trim().split(/[\s,;]+/).filter(Boolean)) {
+    const m = /^([A-Za-z_]+)=([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)$/.exec(tok);   // GTILT writes ZA=-5. (trailing point)
+    const key = m ? m[1].toUpperCase().replace('CAL_', 'CAL') : '';
+    if (m && CORR_KEYS.includes(key)) c[key] = parseFloat(m[2]);
+    else if (/^CM[PQ]!$/i.test(tok)) { c.cmp = true; c.cmpTok = tok.toUpperCase(); }   // keep GTILT's own token (CMP! or CMQ!) when written back
+    else c.other.push(tok);
+  }
+  return c;
+}
+const trimNum = v => String(+(+v).toFixed(6));
+function corrString(c) {
+  const t = [];
+  
+  const sg = v => (v < 0 ? '-' : '+');
+  const rot = v => { let a = Math.abs(v).toFixed(6).replace(/0+$/, ''); const d = a.split('.')[1] || ''; if (d.length < 4) a = Math.abs(v).toFixed(4); return sg(v) + a.replace(/^0\./, '.'); };
+  const zz = v => { const a = Math.abs(v); return sg(v) + (Number.isInteger(+a.toFixed(6)) ? Math.round(a) + '.' : trimNum(a).replace(/^0\./, '.')); };
+  const gn = v => trimNum(v).replace(/^(-?)0\./, '$1.');
+  const NAME = { ROTA: 'RotA', ROTB: 'RotB', ZA: 'ZA', ZB: 'ZB' };
+  const nz = v => +Math.abs(v).toFixed(6) > 0;   // values that round to nothing are not written (no "ZA=-0.")
+  for (const k of ['ROTA', 'ROTB', 'ZA', 'ZB']) if (nz(c[k])) t.push(`${NAME[k]}=${k[0] === 'R' ? rot(c[k]) : zz(c[k])}`);
+  for (const k of ['CALA', 'CALB']) if (nz(c[k])) t.push(`${k}=${gn(c[k])}`);
+  if (c.cmp) t.push(c.cmpTok || 'CMP!');
+  return t.concat(c.other || []).join('   ');
+}
+function setCorr(s, c) { while (s.head.length <= CORR_FIELD.idx) s.head.push(''); s.head[CORR_FIELD.idx] = corrString(c); }
+const hasCorr = s => { const c = parseCorr(s); return CORR_KEYS.some(k => Math.abs(c[k]) > 1e-12) || c.cmp; };
+/* compression pattern "r1,s1,r2,s2,..." (reading numbers from 1, compression in hole units) */
+function parsePattern(txt) {
+  if (!/^[\s\d.,+-]+$/.test(txt || '') || !/\d/.test(txt)) return null;
+  const v = txt.split(',').map(x => parseFloat(x)).filter(x => !isNaN(x));
+  if (v.length < 2 || v.length % 2) return null;
+  const pts = [[1, 0]];
+  for (let i = 0; i < v.length; i += 2) pts.push([v[i], v[i + 1]]);
+  pts.sort((a, b) => a[0] - b[0]);
+  return pts;
+}
+const patternOf = s => parsePattern((s.head[REMARK1] || '').trim());
+function compressionAt(pts, r) {          // r = reading number from 1
+  if (r <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (r <= pts[i][0]) { const [r0, s0] = pts[i - 1], [r1, s1] = pts[i]; return r1 === r0 ? s1 : s0 + (s1 - s0) * (r - r0) / (r1 - r0); }
+  return pts[pts.length - 1][1];
+}
+function averageSurveys(list, label) {
+  const n = list[0].data.length, data = [];
+  for (let i = 0; i < n; i++) data.push([0, 1, 2, 3].map(j => Math.round(list.reduce((a, s) => a + s.data[i][j], 0) / list.length)));
+  const head = list[list.length - 1].head.slice(); head[head.length - 1] = label || `Average of ${list.length} sets`;
+  return { head, data };
+}
+const sortSurveys = h => { const t = s => { const w = surveyWhen(s); return w ? w.getTime() : Infinity; }; h.surveys = h.surveys.map((s, i) => [s, i]).sort((a, b) => (t(a[0]) - t(b[0])) || a[1] - b[1]).map(x => x[0]); };
+function combineHoles(h, other) {         // File/Combine: add the other file's sets that are not already present
+  if (holeN(other) !== holeN(h)) throw new Error(`The other file has ${holeN(other)} readings per set, this one has ${holeN(h)}.`);
+  const key = s => s.head[0].trim() + s.head[1].trim() + s.data.map(r => r.join(',')).join(';');
+  const have = new Set(h.surveys.map(key)); let added = 0;
+  for (const s of other.surveys) if (!have.has(key(s))) { h.surveys.push(s); added++; }
+  sortSurveys(h); return added;
+}
+
+/* ---- field-file intake: decide which hole a new reading file belongs to ---- */
+const normId = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const fileStem = n => String(n || '').replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '');
+const esc_re = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const saaSerialOf = name => ((/_(\d{5,7})_/.exec(name) || /(?:^|[^0-9])(\d{5,7})(?:[^0-9]|$)/.exec(name)) || [])[1] || '';
+
+function importSources(h) {
+  const out = new Set();
+  for (const s of h.surveys) for (const l of s.head) { const m = /imported from\s+(.+?)\s*$/i.exec(l || ''); if (m) { const st = fileStem(m[1]).replace(/\(\d+\)$/, '').replace(/^BH(?=\d)/i, ''); if (normId(st).length >= 4) out.add(normId(st)); } }
+  return [...out];
+}
+/* cands: [{i, name, stem, n, serials:[...]}]; info: {name, holeId, serial, n}; aliases: {key: holeName} */
+function matchField(info, cands, aliases) {
+  aliases = aliases || {}; const stem = fileStem(info.name), low = String(info.name).toLowerCase();
+  const sizeOk = c => !info.n || c.n === info.n, pool = cands.filter(sizeOk), usePool = pool.length ? pool : cands;
+  const keys = []; if (info.kind === 'saa') { const sr = saaSerialOf(info.name); if (sr) keys.push('saa' + sr); } keys.push(normId(stem));
+  for (const k of keys) { const a = aliases[k]; if (a) { const c = cands.find(x => x.name === a); if (c) return { i: c.i, how: 'remembered mapping', ok: true, sized: sizeOk(c) }; } }
+  if (info.holeId) { const id = normId(info.holeId), c = cands.filter(x => normId(x.name) === id || normId(x.stem) === id);
+    if (!c.length) { const e = cands.filter(x => (x.srcs || []).includes(id)); if (e.length === 1) return { i: e[0].i, how: 'earlier imports from ' + info.holeId + ' files', ok: true, sized: sizeOk(e[0]) }; } if (c.length === 1) return { i: c[0].i, how: 'hole ID in the file', ok: true, sized: sizeOk(c[0]) }; if (c.length > 1) { const d = c.filter(sizeOk); if (d.length === 1) return { i: d[0].i, how: 'hole ID in the file', ok: true, sized: true }; return { i: -1, how: 'several logs share this hole ID', amb: c.map(x => x.i) }; } }
+  const has = (nm) => nm.length >= 2 && new RegExp('(^|[^a-z0-9])' + esc_re(nm.toLowerCase()) + '([^a-z0-9]|$)').test(low);
+  const narrow = h => (h.length > 1 && h.filter(sizeOk).length >= 1 ? h.filter(sizeOk) : h);
+  let hits = cands.filter(c => has(c.name) || has(c.stem)); hits = narrow(hits);
+  if (!hits.length) { const ns = normId(stem); hits = cands.filter(c => { const a = normId(c.name), b = normId(c.stem); return (a.length >= 4 && ns.includes(a)) || (b.length >= 4 && ns.includes(b)); }); } hits = narrow(hits);
+  if (hits.length > 1) { const L = Math.max(...hits.map(c => Math.max(c.name.length, c.stem.length))); const best = hits.filter(c => Math.max(c.name.length, c.stem.length) === L); if (best.length === 1) hits = best; }
+  if (hits.length === 1) return { i: hits[0].i, how: 'file name', ok: true, sized: sizeOk(hits[0]) };
+  if (hits.length > 1) return { i: -1, how: 'file name fits several logs', amb: hits.map(c => c.i) };
+  if (info.kind === 'saa') { const sr = saaSerialOf(info.name) || info.serial; if (sr) { const c = usePool.filter(x => (x.serials || []).some(s => s.replace(/\D/g, '') === sr.replace(/\D/g, ''))); if (c.length === 1) return { i: c[0].i, how: 'SAA serial number', ok: true, sized: sizeOk(c[0]) }; } }
+  return { i: -1, how: 'no match' };
+}
+/* same wall-clock date and minute (compared as text, so daylight-saving changes cannot merge two readings) */
+const stampKey = (date, time) => `${String(date || '').trim()}|${pad2(Math.floor((parseInt(String(time || '').trim() || '0', 10) || 0) / 100))}${pad2((parseInt(String(time || '').trim() || '0', 10) || 0) % 100)}`;
+const hasStamp = (h, date, time) => { const w = surveyWhen({ head: [date, time] }); if (!w) return false; const k = stampKey(date, time); return h.surveys.some(s => { const t = surveyWhen(s); return t && stampKey(s.head[0], s.head[1]) === k; }); };
+/* minimal ZIP writer (stored, no compression): files = [{name, bytes:Uint8Array}] */
+const CRC_T = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipStore(files) {
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0; const u16 = v => [v & 255, v >> 8 & 255], u32 = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24 & 255];
+  const d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xFFFF, dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF;
+  for (const f of files) {
+    const nm = enc.encode(f.name), crc = crc32(f.bytes), sz = f.bytes.length;
+    const lh = Uint8Array.from([0x50, 0x4b, 3, 4, 20, 0, 0, 8, 0, 0, ...u16(dt), ...u16(dd), ...u32(crc), ...u32(sz), ...u32(sz), ...u16(nm.length), 0, 0]);
+    parts.push(lh, nm, f.bytes);
+    cen.push(Uint8Array.from([0x50, 0x4b, 1, 2, 20, 0, 20, 0, 0, 8, 0, 0, ...u16(dt), ...u16(dd), ...u32(crc), ...u32(sz), ...u32(sz), ...u16(nm.length), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...u32(off)]), nm);
+    off += lh.length + nm.length + sz;
+  }
+  let cs = 0; for (const c of cen) cs += c.length;
+  const end = Uint8Array.from([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(cs), ...u32(off), 0, 0]);
+  const all = [...parts, ...cen, end]; let tot = 0; for (const a of all) tot += a.length; const out = new Uint8Array(tot); let p = 0; for (const a of all) { out.set(a, p); p += a.length; } return out;
+}
+if (typeof module !== 'undefined') module.exports = { parseStrat, gdrawLine, surveyTime, normId, fileStem, saaSerialOf, matchField, hasStamp, zipStore, crc32, readGtl, writeGtl, readRpp, readRstCsv, addImported, scaleImport, importSources, holeN, holeConst, holeInterval, holeOffset, holeName, holeSite, holeK, surveyLabel, surveyShort, surveyWhen, bytesToText, textToBytes, parseAtlas3, saaToReadings, saaStamp, newHoleFromSaa, looksLikeAtlas3, looksLikeRawSaa, SAA_C_DEFAULT, parseCorr, corrString, setCorr, hasCorr, parsePattern, patternOf, compressionAt, averageSurveys, sortSurveys, combineHoles, parseTrailer, CORR_FIELD, REMARK1 };
+
+/* ===================== CALCULATIONS (GTILT conventions) ===================== */
+const newOpt = () => ({ corr: true, cmp: true, spiral: false, delta: 0 });   // delta = skew: rotation of the plot axes (deg) from the A0 groove
+/* GTILT plots reading p (0 = topmost) at its mid-interval, plus a base point (zero displacement) one step below the last reading. */
+const isSaaHole = h => /Imported from Measurand SAA data/i.test(h.header[2] || '');
+const holePts = h => { const n = holeN(h), iv = holeInterval(h), off = holeOffset(h); return Array.from({ length: n + 1 }, (_, p) => +((p === n && isSaaHole(h) ? n * iv : p * iv + iv / 2) - off).toFixed(6)); };
+const holeDepths = h => holePts(h).slice(0, holeN(h));
+const nearestIdx = (pts, d) => { let b = 0, bd = Infinity; for (let i = 0; i < pts.length; i++) { const e = Math.abs(pts[i] - d); if (e < bd - 1e-12) { bd = e; b = i; } } return b; };
+
+function effRows(h, s, opt) {
+  opt = opt || newOpt();
+  let rows = s.data.map(r => r.slice());
+  const c = parseCorr(s);
+  if (opt.cmp && c.cmp) {
+    const pts = patternOf(s);
+    if (pts) {
+      const iv = holeInterval(h), n = rows.length, out = [];
+      for (let i = 0; i < n; i++) {
+        const pos = Math.min(n - 1, Math.max(0, i + compressionAt(pts, i + 1) / iv)), i0 = Math.floor(pos), i1 = Math.min(i0 + 1, n - 1), f = pos - i0;
+        out.push(rows[i0].map((v, j) => v + (rows[i1][j] - v) * f));
+      }
+      rows = out;
+    }
+  }
+  if (opt.corr) for (const r of rows) { r[0] += c.ZA; r[2] += c.ZB; }
+  return rows;
+}
+/* per-reading (A0-A180, B0-B180) after bias, calibration, rotation and spiral corrections */
+function diffs(h, s, opt) {
+  opt = opt || newOpt();
+  const rows = effRows(h, s, opt), c = parseCorr(s), n = rows.length, dA = new Array(n), dB = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let a = rows[i][0] - rows[i][1], b = rows[i][2] - rows[i][3];
+    if (opt.corr) {
+      a *= 1 + c.CALA; b *= 1 + c.CALB;
+      const a2 = a - c.ROTA * b, b2 = b - c.ROTB * a; a = a2; b = b2;
+    }
+    if (opt.spiral && h.spiral && h.spiral[i]) {
+      const t = h.spiral[i] * Math.PI / 180, ct = Math.cos(t), st = Math.sin(t), a2 = a * ct - b * st, b2 = a * st + b * ct; a = a2; b = b2;
+    }
+    if (opt.delta) { const t = opt.delta * Math.PI / 180, ct = Math.cos(t), st = Math.sin(t), a2 = a * ct + b * st, b2 = -a * st + b * ct; a = a2; b = b2; }
+    dA[i] = a; dB[i] = b;
+  }
+  return [dA, dB];
+}
+function cumFromBottom(inc) { const n = inc.length, cum = new Array(n); let run = 0; for (let i = n - 1; i >= 0; i--) { run += inc[i]; cum[i] = run; } return cum; }
+/* change since the baseline: inc/cum have n reading values, ix/cx have n+1 plotted points (last = base, zero) */
+function displacement(h, cur, base, col, opt) {
+  const k = holeK(h), dc = diffs(h, cur, opt)[col], db = diffs(h, base, opt)[col], n = dc.length, inc = new Array(n);
+  for (let i = 0; i < n; i++) inc[i] = (dc[i] - db[i]) * k;
+  const cum = cumFromBottom(inc);
+  return { inc, cum, ix: inc.concat([0]), cx: cum.concat([0]) };
+}
+function absolute(h, s, col, opt) {      // AP: shape of the casing itself
+  const k = holeK(h), d = diffs(h, s, opt)[col], inc = d.map(v => v * k), cum = cumFromBottom(inc);
+  return { inc, cum, ix: inc.concat([0]), cx: cum.concat([0]) };
+}
+function resultant(h, cur, base, opt, az0) {
+  const A = displacement(h, cur, base, 0, opt).cx, B = displacement(h, cur, base, 1, opt).cx;
+  const r = A.map((a, i) => Math.hypot(a, B[i])), az = A.map((a, i) => { let d = (az0 || 0) + Math.atan2(B[i], a) * 180 / Math.PI; return ((d % 360) + 360) % 360; });
+  return { r, az, A, B };
+}
+/* DT: movement of the shallower end of [lo,hi] relative to the deeper one, taken from the nearest plotted points */
+function dtValue(h, cx, lo, hi) { const p = holePts(h); return cx[nearestIdx(p, lo)] - cx[nearestIdx(p, hi)]; }
+function rangeSeries(h, surveys, base, col, lo, hi, opt) { return surveys.map(s => dtValue(h, displacement(h, s, base, col, opt).cx, lo, hi)); }
+function rangeThickness(h, lo, hi) { const p = holePts(h); return Math.abs(p[nearestIdx(p, hi)] - p[nearestIdx(p, lo)]); }
+/* 24-hour lookback: compare with the latest set that is at least 24 h older; returns units per day (NaN if none) */
+function lookbackRate(times, vals, minHours) {
+  const H = (minHours || 24) * 3600e3, out = new Array(times.length).fill(NaN);
+  let j = -1;
+  for (let i = 0; i < times.length; i++) {
+    while (j + 1 < i && times[j + 1] <= times[i] - H + 1) j++;
+    if (j >= 0 && times[i] > times[j]) out[i] = (vals[i] - vals[j]) / ((times[i] - times[j]) / 86400e3);
+  }
+  return out;
+}
+const checksum = (s, col, rows) => (rows || s.data).map(r => r[2 * col] + r[2 * col + 1]);
+const median = a => { const b = a.slice().sort((x, y) => x - y), n = b.length; return n ? (n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2) : NaN; };
+function stats(a) { const n = a.length, m = a.reduce((x, y) => x + y, 0) / n, sd = Math.sqrt(a.reduce((x, y) => x + (y - m) * (y - m), 0) / Math.max(n - 1, 1)); return { n, mean: m, std: sd, median: median(a), min: Math.min(...a), max: Math.max(...a) }; }
+/* checksum review: flagged readings (far from the median) and the largest jumps between neighbours */
+/* counts that equal 0.01 mm of displacement per reading (the paper's "reading unit"); k = mm per count */
+const unitC = h => 0.01 / holeK(h);
+function checkReview(s, col, k) {
+  const u = k > 0 ? 0.01 / k : null, guideStd = u ? (col === 0 ? 8 : 16) * u : (col === 0 ? 5 : 10);
+  const cs = checksum(s, col), st = stats(cs), mad = median(cs.map(v => Math.abs(v - st.median))) * 1.4826, thr = u ? Math.max(3 * guideStd, 6 * mad) : Math.max(30, 6 * mad);
+  const flags = cs.map((v, i) => Math.abs(v - st.median) > thr ? i : -1).filter(i => i >= 0);
+  const jumps = cs.map((v, i) => i ? { i, jump: v - cs[i - 1] } : null).filter(Boolean).sort((a, b) => Math.abs(b.jump) - Math.abs(a.jump)).slice(0, 5);
+  return { cs, st, thr, flags, jumps, meanOk: Math.abs(st.mean) <= 50 * (u || 1), stdOk: st.std <= (u ? 2 : 3) * guideStd, guideStd, guideMm: u ? guideStd / u * 0.01 : null };
+}
+/* median change in each column relative to another set (bias-shift diagnosis); returns medians and the ZA/ZB estimate */
+/* stable zone: the bottom readings, taken as fixed ground (Mikkelsen: casing 3-6 m into stable ground, bottom 5-10 readings are calibration data) */
+function stableIdx(h) {
+  const n = holeN(h), m = h.stableN > 0 ? Math.min(h.stableN, n) : Math.min(n, Math.max(5, Math.min(10, Math.floor(n / 4))));
+  return Array.from({ length: m }, (_, i) => n - m + i);
+}
+function medianChanges(cur, prev, idx) {
+  const ix = idx || cur.data.map((_, i) => i), med = j => median(ix.map(i => cur.data[i][j] - prev.data[i][j]));
+  const m = [0, 1, 2, 3].map(med);
+  /* per-reading estimate and its standard error, so a few noisy readings in a short stable zone do not look like bias */
+  const se = (j0, j1) => { const d = ix.map(i => (cur.data[i][j1] - prev.data[i][j1]) - (cur.data[i][j0] - prev.data[i][j0])); return d.length > 1 ? 1.25 * stats(d).std / Math.sqrt(d.length) : Infinity; };
+  return { m, ZA: m[1] - m[0], ZB: m[3] - m[2], seA: se(0, 1), seB: se(2, 3) };
+}
+
+/* ---- axes ---- */
+const FULLSCALES = [1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 24, 30, 40, 50, 60, 80, 100, 120, 150, 200, 250, 300, 400, 500, 600, 800, 1000];
+function niceFull(maxAbs) {
+  if (!(maxAbs > 0)) return 10;
+  let mag = 1; while (maxAbs > 1000 * mag) mag *= 10; while (maxAbs < 1 * mag * 0.1 && mag > 1e-6) mag /= 10;
+  for (const f of FULLSCALES) if (f * mag >= maxAbs * 1.02) return f * mag;
+  return maxAbs * 1.1;
+}
+function depthAxis(pts, user) {
+  let top = user && isFinite(user[0]) ? user[0] : Math.min(0, Math.floor(pts[0])), bot = user && isFinite(user[1]) ? user[1] : Math.ceil(pts[pts.length - 1] / 2) * 2;
+  if (bot <= top) bot = top + 2;
+  const span = bot - top, step = span <= 40 ? 2 : span <= 100 ? 5 : span <= 200 ? 10 : 20, t = [];
+  for (let v = Math.ceil(top / step - 1e-9) * step; v <= bot + 1e-9; v += step) t.push(+v.toFixed(8));
+  return { top, bot, ticks: t };
+}
+function niceTicks(lo, hi, target) {
+  const span = (hi - lo) || 1, raw = span / (target || 6), mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag, t = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) t.push(+v.toFixed(10));
+  return t;
+}
+function niceRange(lo, hi, include0) {
+  if (include0) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  if (hi - lo < 1e-9) { hi = lo + 1; }
+  const t = niceTicks(lo, hi, 6), step = t.length > 1 ? t[1] - t[0] : (hi - lo);
+  return [Math.floor(lo / step - 1e-9) * step, Math.ceil(hi / step - 1e-9) * step];
+}
+
+/* ---- reports ---- */
+function resultsCsv(h, surveys, base, opt) {
+  const z = holePts(h), out = [`hole,${holeName(h)}`, `baseline,${surveyLabel(base)}`, 'depth_m is the mid-point of each reading; the last row is the base point (zero)', 'survey,depth_m,A_incremental_mm,A_cumulative_mm,B_incremental_mm,B_cumulative_mm'];
+  for (const s of surveys) {
+    const A = displacement(h, s, base, 0, opt), B = displacement(h, s, base, 1, opt);
+    for (let i = 0; i < z.length; i++) out.push(`${surveyLabel(s).replace(/,/g, '')},${z[i].toFixed(2)},${A.ix[i].toFixed(3)},${A.cx[i].toFixed(3)},${B.ix[i].toFixed(3)},${B.cx[i].toFixed(3)}`);
+  }
+  return out.join('\n') + '\n';
+}
+function timeCsv(h, surveys, base, ranges, opt) {
+  const out = [`hole,${holeName(h)}`, `baseline,${surveyLabel(base)}`, 'survey,' + ranges.map(r => `A ${r[0]}/${r[1]} m,B ${r[0]}/${r[1]} m`).join(',')];
+  for (const s of surveys) { const A = displacement(h, s, base, 0, opt).cx, B = displacement(h, s, base, 1, opt).cx; out.push(surveyLabel(s).replace(/,/g, '') + ',' + ranges.map(r => dtValue(h, A, r[0], r[1]).toFixed(2) + ',' + dtValue(h, B, r[0], r[1]).toFixed(2)).join(',')); }
+  return out.join('\n') + '\n';
+}
+function corrReport(h) {
+  const out = [`Corrections report - ${holeName(h)}`, `(corrections are stored in subheader line ${CORR_FIELD.idx + 1}; compression patterns in Remarks1)`, ''];
+  let any = false;
+  h.surveys.forEach((s, i) => { const c = parseCorr(s); if (hasCorr(s)) { any = true; out.push(`${String(i + 1).padStart(4)}  ${surveyLabel(s)}   ${corrString(c)}${c.cmp ? '   pattern: ' + (s.head[REMARK1] || '').trim() : ''}`); } });
+  if (!any) out.push('No set has a correction applied.');
+  if (h.spiral && h.spiral.some(v => v)) out.push('', 'Spiral (cumulative twist, degrees) by reading: ' + h.spiral.map(v => +(+v).toFixed(3)).join(' '));
+  return out.join('\n') + '\n';
+}
+/* ---- movement direction, cumulative / annualised movement ----
+   A displacement vector (a,b) has azimuth az0 + atan2(b,a) (B taken as 90 deg clockwise from A). */
+const azimuthOf = (a, b, az0) => { if (Math.hypot(a, b) < 1e-9) return NaN; return (((az0 || 0) + Math.atan2(b, a) * 180 / Math.PI) % 360 + 360) % 360; };
+const compass = az => isNaN(az) ? '' : ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'][Math.round(az / 22.5) % 16];
+/* level: {top:true} movement of the top of the hole, {lo,hi} movement of the shallower end relative to the deeper end (a shear zone), {depth} a single depth */
+function levelValue(h, cx, level) {
+  const p = holePts(h);
+  if (level.lo !== undefined) return cx[nearestIdx(p, level.lo)] - cx[nearestIdx(p, level.hi)];
+  if (level.depth !== undefined) return cx[nearestIdx(p, level.depth)];
+  return cx[0];
+}
+function movementTable(h, sets, base, opt, level, az0) {
+  const bt = surveyWhen(base), rows = []; let path = 0, prev = null;
+  for (const s of sets) {
+    const t = surveyWhen(s); if (!t) continue;
+    const a = levelValue(h, displacement(h, s, base, 0, opt).cx, level), b = levelValue(h, displacement(h, s, base, 1, opt).cx, level);
+    const r = { set: s, t, days: bt ? (t - bt) / 86400e3 : NaN, a, b, res: Math.hypot(a, b), az: azimuthOf(a, b, az0) };
+    if (prev) { const da = a - prev.a, db = b - prev.b; r.dres = Math.hypot(da, db); r.daz = azimuthOf(da, db, az0); r.dt = (t - prev.t) / 86400e3; r.rate = r.dt >= 1 ? r.dres / r.dt * 365.25 : NaN; path += r.dres; }
+    r.path = path; r.avg = r.days >= 1 ? r.res / r.days * 365.25 : NaN; prev = r; rows.push(r);
+  }
+  return rows;
+}
+const levelName = l => l.lo !== undefined ? `${l.lo}/${l.hi} m (shear zone)` : l.depth !== undefined ? `depth ${l.depth} m` : 'top of hole';
+function movementCsv(h, rows, level, fromSet) {
+  const f = (v, d) => (isFinite(v) ? v.toFixed(d) : ''), out = [`hole,${holeName(h)}`, `level,${levelName(level)}`, `from_set,${fromSet ? surveyLabel(fromSet).replace(/,/g, '') : ''}`, 'set,days_from_baseline,A_mm,B_mm,net_movement_mm,movement_azimuth_deg,direction,change_since_previous_mm,previous_azimuth_deg,rate_since_previous_mm_per_yr,avg_rate_since_baseline_mm_per_yr,cumulative_path_mm'];
+  for (const r of rows) out.push([surveyLabel(r.set).replace(/,/g, ''), f(r.days, 2), f(r.a, 2), f(r.b, 2), f(r.res, 2), f(r.az, 1), compass(r.az), f(r.dres, 2), f(r.daz, 1), f(r.rate, 1), f(r.avg, 1), f(r.path, 2)].join(','));
+  return out.join('\n') + '\n';
+}
+if (typeof module !== 'undefined') module.exports = Object.assign(module.exports || {}, { azimuthOf, compass, levelValue, movementTable, levelName, movementCsv, newOpt, holePts, nearestIdx, effRows, diffs, displacement, absolute, resultant, dtValue, rangeSeries, rangeThickness, lookbackRate, checksum, median, stats, checkReview, medianChanges, stableIdx, unitC, niceFull, depthAxis, niceTicks, niceRange, resultsCsv, timeCsv, corrReport, holeDepths });
+
+/* ===================== MONITORING ANALYSIS (summary, zones, rates, QA/QC) =====================
+   Everything here reports numbers and flags for a person to judge; nothing is declared "unstable" or "critical". */
+const DAY = 86400e3, YR = 365.25;
+
+function zeroTail(s) { let k = 0; for (let i = s.data.length - 1; i >= 0 && s.data[i].every(v => v === 0); i--) k++; return k; }
+const incomplete = s => s.data.length > 0 && zeroTail(s) >= Math.min(2, s.data.length);
+const datedSorted = (h, base) => h.surveys.filter(s => s !== base && surveyWhen(s) && !s.excluded && !incomplete(s)).map((s, i) => [s, i]).sort((a, b) => (surveyWhen(a[0]) - surveyWhen(b[0])) || a[1] - b[1]).map(x => x[0]);
+/* series of net movement at one level: baseline (zero) followed by each survey */
+function levelSeries(h, sets, base, opt, level, az0) {
+  const rows = movementTable(h, sets, base, opt, level, az0), bt = surveyWhen(base).getTime();
+  /* the time series used for rates starts at the baseline: surveys before it (e.g. before a re-installation step) are left out */
+  const pts = [{ t: bt, a: 0, b: 0, set: base }].concat(rows.filter(r => r.t.getTime() > bt).map(r => ({ t: r.t.getTime(), a: r.a, b: r.b, set: r.set })));
+  return { rows, pts };
+}
+const vecRate = (p, q) => { const d = (q.t - p.t) / DAY; return d > 0 ? { rate: Math.hypot(q.a - p.a, q.b - p.b) / d * YR, mm: Math.hypot(q.a - p.a, q.b - p.b), days: d, az: NaN, da: q.a - p.a, db: q.b - p.b } : null; };
+const atOrBefore = (pts, t) => { let r = null; for (const p of pts) if (p.t <= t + 1) r = p; return r; };
+function rateWindows(pts, az0, windows) {
+  const L = pts[pts.length - 1], out = {};
+  for (const W of windows || [30, 90, 365]) {
+    const p = atOrBefore(pts, L.t - W * DAY);
+    const v = p && p !== L ? vecRate(p, L) : null;
+    out[W] = v ? { ...v, az: azimuthOf(v.da, v.db, az0), from: p.t } : null;
+  }
+  const lt = vecRate(pts[0], L); out.long = lt ? { ...lt, az: azimuthOf(lt.da, lt.db, az0), from: pts[0].t } : null;
+  return out;
+}
+function linFit(t, v) {
+  const n = t.length; if (n < 2) return { slope: 0, icpt: v[0] || 0, sse: 0 };
+  const mt = t.reduce((a, b) => a + b, 0) / n, mv = v.reduce((a, b) => a + b, 0) / n; let sxx = 0, sxy = 0;
+  for (let i = 0; i < n; i++) { sxx += (t[i] - mt) ** 2; sxy += (t[i] - mt) * (v[i] - mv); }
+  const slope = sxx > 0 ? sxy / sxx : 0, icpt = mv - slope * mt; let sse = 0;
+  for (let i = 0; i < n; i++) sse += (v[i] - (icpt + slope * t[i])) ** 2;
+  return { slope, icpt, sse };
+}
+/* least-squares rate of the vector movement (mm/yr) over the points inside the last `days` (or all) */
+function regressionRate(pts, days) {
+  const L = pts[pts.length - 1], use = days ? pts.filter(p => p.t >= L.t - days * DAY) : pts; if (use.length < 3) return null;
+  const t = use.map(p => (p.t - L.t) / DAY), fa = linFit(t, use.map(p => p.a)), fb = linFit(t, use.map(p => p.b));
+  return { rate: Math.hypot(fa.slope, fb.slope) * YR, n: use.length };
+}
+/* compare the last 90 days with the 90 days before */
+function acceleration(pts, days) {
+  days = days || 90; const L = pts[pts.length - 1], p1 = atOrBefore(pts, L.t - days * DAY), p2 = p1 && atOrBefore(pts, L.t - 2 * days * DAY);
+  if (!p1 || !p2 || p1 === p2 || p1 === L) return null;
+  const now = vecRate(p1, L), before = vecRate(p2, p1); if (!now || !before) return null;
+  const diff = now.rate - before.rate, flag = Math.abs(diff) >= Math.max(3, 0.5 * before.rate);
+  return { now: now.rate, before: before.rate, diff, flag, dir: diff > 0 ? 'increased' : 'decreased', days };
+}
+/* one or two changes in slope by segmented (piecewise linear) regression of net movement against time */
+function changePoints(pts) {
+  if (pts.length > 400) { const st = (pts.length - 1) / 399; pts = Array.from({ length: 400 }, (_, i) => pts[Math.round(i * st)]); }   // hourly SAA records: thin first (the search is O(n²))
+  const res = [];
+  function find(lo, hi, depth) {
+    const n = hi - lo; if (n < 8 || depth > 1) return;
+    const t = pts.slice(lo, hi).map(p => (p.t - pts[hi - 1].t) / DAY), A = pts.slice(lo, hi).map(p => p.a), B = pts.slice(lo, hi).map(p => p.b);
+    const sse = (i, j) => linFit(t.slice(i, j), A.slice(i, j)).sse + linFit(t.slice(i, j), B.slice(i, j)).sse, s1 = sse(0, n);
+    if (s1 / n < 0.25) return;
+    let best = null; for (let k = 3; k <= n - 3; k++) { const s = sse(0, k) + sse(k, n); if (!best || s < best.s) best = { k, s }; }
+    if (!best || best.s > 0.6 * s1) return;
+    const rate = (i, j) => { const ts = t.slice(i, j); return Math.hypot(linFit(ts, A.slice(i, j)).slope, linFit(ts, B.slice(i, j)).slope) * YR; };
+    const r0 = rate(0, best.k), r1 = rate(best.k, n);
+    if (Math.abs(r1 - r0) < Math.max(2, 0.3 * r0)) return;
+    res.push({ t: pts[lo + best.k].t, before: r0, after: r1, gain: 1 - best.s / s1 });
+    find(lo, lo + best.k, depth + 1); find(lo + best.k, hi, depth + 1);
+  }
+  find(0, pts.length, 0); return res.sort((a, b) => a.t - b.t);
+}
+/* candidate movement zones from the incremental profile of one survey */
+function detectZones(h, s, base, opt, hist, az0, maxZones) {
+  const A = displacement(h, s, base, 0, opt), B = displacement(h, s, base, 1, opt), n = A.inc.length, pts = holePts(h);
+  const m = A.inc.map((a, i) => Math.hypot(a, B.inc[i])), med = median(m), mad = median(m.map(v => Math.abs(v - med))) * 1.4826, peak = Math.max(...m);
+  const thr = Math.max(1, 0.2 * peak, med + 4 * mad), covered = new Array(n).fill(false), zones = [];
+  const order = m.map((v, i) => i).sort((x, y) => m[y] - m[x]);
+  for (const i of order) {
+    if (zones.length >= (maxZones || 3) || m[i] < thr) break; if (covered[i]) continue;
+    let l = i, r = i; while (l > 0 && !covered[l - 1] && m[l - 1] >= 0.4 * m[i]) l--; while (r < n - 1 && !covered[r + 1] && m[r + 1] >= 0.4 * m[i]) r++;
+    for (let j = l; j <= r; j++) covered[j] = true;
+    const lo = pts[l], hi = pts[r + 1], aN = A.cx[l] - A.cx[r + 1], bN = B.cx[l] - B.cx[r + 1];
+    const z = { iL: l, iR: r, peakIdx: i, lo, hi, peak: m[i], peakDepth: pts[i], net: Math.hypot(aN, bN), az: azimuthOf(aN, bN, az0) };
+    const h10 = (hist || []).filter(x => x !== s).slice(-9).concat([s]); let k = 0;
+    for (const x of h10) { const Ax = displacement(h, x, base, 0, opt).cx, Bx = displacement(h, x, base, 1, opt).cx; if (Math.hypot(Ax[l] - Ax[r + 1], Bx[l] - Bx[r + 1]) >= 1) k++; }
+    z.persist = k; z.of = h10.length; z.collar = l === 0 && hi - pts[0] <= 2.5; zones.push(z);
+  }
+  return zones.sort((a, b) => b.peak - a.peak);
+}
+/* ---- QA/QC ---- */
+function errorChecks(h, s, prev) {
+  const out = [], n = holeN(h); if (!prev || prev === s || s.data.length !== n || prev.data.length !== n) return out;
+  const d = (x, c) => x.data.map(r => r[2 * c] - r[2 * c + 1]), dA = d(s, 0), dB = d(s, 1), pA = d(prev, 0), pB = d(prev, 1), k = holeK(h), pts = holePts(h);
+  const ms = (a, b) => a.reduce((t, v, i) => t + (v - b[i]) ** 2, 0) / n, u = unitC(h), u2 = u * u, sz = stableIdx(h), szTxt = `${pts[sz[0]].toFixed(1)} to ${pts[sz[sz.length - 1]].toFixed(1)} m`;
+  const E1 = ms(dA, pA) + ms(dB, pB), E2 = ms(dA, pB) + ms(dB, pA), E3 = ms(dA, pA.map(v => -v)) + ms(dB, pB.map(v => -v)), pn = ms(pA, pA.map(() => 0)) + ms(pB, pB.map(() => 0));
+  if (pn > 2500 * u2 && E1 > 400 * u2 && E2 < 0.25 * E1) out.push({ code: 'swap', level: 2, text: 'The profile looks like the previous survey with the A and B axes exchanged (A/B swapped?).' });
+  if (pn > 2500 * u2 && E1 > 400 * u2 && E3 < 0.25 * E1) out.push({ code: 'reversed', level: 2, text: 'The profile looks like the previous survey with the sign reversed (A0/A180 or B0/B180 orientation reversed?).' });
+  /* bias is judged in the stable zone only, so real movement higher up cannot look like a bias shift; threshold 0.03 mm per reading */
+  /* 3 mm floor at the top of the hole: smaller survey-to-survey bias shifts are normal probe drift and only add clutter */
+  const mc = medianChanges(s, prev, sz), bmin = Math.max(3 * u, 3 / (holeK(h) * n));
+  if (Math.abs(mc.ZA) > Math.max(bmin, 2.5 * mc.seA)) out.push({ code: 'biasA', level: 1, text: `In the stable zone (${szTxt}) A0 and A180 changed unequally (${mc.m[0].toFixed(0)} vs ${mc.m[1].toFixed(0)} counts): a bias shift of about ${mc.ZA > 0 ? '+' : ''}${mc.ZA.toFixed(0)} counts (ZA, ${(mc.ZA * holeK(h) * n).toFixed(1)} mm at the top) is suspected.` });
+  if (Math.abs(mc.ZB) > Math.max(bmin, 2.5 * mc.seB)) out.push({ code: 'biasB', level: 1, text: `In the stable zone (${szTxt}) B0 and B180 changed unequally (${mc.m[2].toFixed(0)} vs ${mc.m[3].toFixed(0)} counts): a bias shift of about ${mc.ZB > 0 ? '+' : ''}${mc.ZB.toFixed(0)} counts (ZB, ${(mc.ZB * holeK(h) * n).toFixed(1)} mm at the top) is suspected.` });
+  [[dA, pA, 'A'], [dB, pB, 'B']].forEach(([c, p, nm]) => {
+    const dd = c.map((v, i) => v - p[i]), md = median(dd), same = dd.filter(v => Math.sign(v) === Math.sign(md)).length / n, smd = median(sz.map(i => dd[i]));
+    /* a whole-profile offset only looks like bias if the stable zone shows it too; otherwise it is movement above a fixed base */
+    if (Math.abs(md) >= 6 * u && same >= 0.8 && Math.abs(smd - md) < 0.5 * Math.abs(md)) out.push({ code: 'shift' + nm, level: 1, text: `Direction ${nm}: nearly every reading changed by about ${md.toFixed(1)} counts (${(md * k).toFixed(2)} mm per reading, about ${(md * k * n).toFixed(1)} mm at the top). A whole-profile offset like this can be probe bias rather than ground movement.` });
+  });
+  return out;
+}
+/* typical checksum mean and scatter of this hole (median across its surveys): a survey is judged against its own hole's history */
+function qaRef(h) {
+  const ok = h.surveys.filter(s => s.data.length === holeN(h) && !s.excluded && !incomplete(s)); if (ok.length < 3) return null;
+  const ref = [0, 1].map(c => { const st = ok.map(s => stats(checksum(s, c))); return { mean: median(st.map(x => x.mean)), std: median(st.map(x => x.std)) }; });
+  ref.step = stepRef(h, ok);
+  return ref;
+}
+/* ---- steps in frequent (SAA / logger) records ----
+   With readings hours apart, the top of the string normally moves a fraction of a mm between readings. A jump many times
+   larger is almost always the string being disturbed, re-seated, re-installed or re-zeroed (or a top segment knocked at
+   the surface), not ground movement. Only used when the readings are less than ~2 days apart on average. */
+function topStep(h, s, p) {
+  const n = holeN(h), k = holeK(h); let a = 0, b = 0, big = 0, bigI = 0, tot = 0; const v = new Array(n);
+  for (let i = 0; i < n; i++) { const da = (s.data[i][0] - s.data[i][1]) - (p.data[i][0] - p.data[i][1]), db = (s.data[i][2] - s.data[i][3]) - (p.data[i][2] - p.data[i][3]); v[i] = [da * k, db * k]; a += da; b += db; const m = Math.hypot(da, db) * k; tot += m; if (m > big) { big = m; bigI = i; } }
+  return { mm: Math.hypot(a, b) * k, big, bigI, share: tot > 0 ? big / tot : 0, v };
+}
+function stepRef(h, ok) {
+  const n = holeN(h), S = ok.filter(s => surveyWhen(s)).map((s, i) => [s, i]).sort((x, y) => (surveyWhen(x[0]) - surveyWhen(y[0])) || x[1] - y[1]).map(x => x[0]);
+  if (S.length < 20) return null;
+  const gaps = S.slice(1).map((s, i) => surveyWhen(s) - surveyWhen(S[i])), medGap = median(gaps);
+  if (!(medGap > 0 && medGap < 2 * DAY)) return null;
+  const steps = S.slice(1).map((s, i) => topStep(h, s, S[i]).mm);
+  return { med: Math.max(median(steps), 0.02), medGap, n };
+}
+function stepCheck(h, s, prev, ref) {
+  const R = ref && ref.step; if (!R || !prev || prev.data.length !== holeN(h) || s.data.length !== holeN(h)) return null;
+  const st = topStep(h, s, prev), lim = Math.max(3, 10 * R.med); if (st.mm < lim) return null;
+  const pts = holePts(h), ws = surveyWhen(s), wp = surveyWhen(prev), gap = ws && wp ? ws - wp : NaN;
+  const gt = isFinite(gap) ? (gap >= 2 * DAY ? `${(gap / DAY).toFixed(0)} days` : `${(gap / 3600e3).toFixed(gap < 3600e3 ? 1 : 0)} h`) : 'n/a';
+  let t = `Sudden step of ${st.mm.toFixed(1)} mm at the top since the previous reading (${gt} earlier); readings usually change by about ${R.med.toFixed(2)} mm.`;
+  if (st.big >= 0.5 * st.mm) t += ` Most of it is in one segment (${pts[st.bigI].toFixed(2)} to ${pts[st.bigI + 1].toFixed(2)} m${st.bigI === 0 ? ', the top segment: often a surface/collar disturbance' : ''}).`;
+  else t += ' It is spread over many segments: typical of the string being moved, re-seated, re-installed or re-zeroed.';
+  const afterGap = isFinite(gap) && gap > 10 * R.medGap;
+  if (afterGap) t += ` It comes after a ${gt.replace(' days', '-day').replace(' h', '-hour')} gap in the record, so part of it may be movement during the gap: check the site records.`;
+  t += ' Movement and rates that span this step include it, so they overstate ground movement: choose a baseline after the step, or compare only surveys on one side of it.';
+  return { level: afterGap ? 1 : 2, text: t, mm: st.mm, v: st.v, bigI: st.bigI, big: st.big };
+}
+function qaSurvey(h, s, prev, ref) {
+  const reasons = [], good = []; let level = 0; const n = holeN(h), pts = holePts(h);
+  const bump = (l, text) => { level = Math.max(level, l); reasons.push({ level: l, text }); };
+  if (!surveyWhen(s)) bump(1, 'Invalid date/time in the subheader.'); else good.push('valid timestamp');
+  if (s.data.length !== n) bump(2, `Has ${s.data.length} readings, the hole has ${n}.`); else good.push('consistent reading count');
+  { const z = zeroTail(s); if (z && z === s.data.length) bump(2, 'Every reading is 0: an empty placeholder survey, not real data. It is left out of the movement figures.');
+    else if (z >= 2) { const pts0 = holePts(h); bump(2, `The last ${z} readings (below ${pts0[s.data.length - z - 1].toFixed(1)} m) are all 0: the probe probably did not reach the bottom (blocked or sheared casing?). Cumulative movement is summed from the bottom, so this survey is not valid anywhere in the hole and is left out of the movement figures.`); } }
+  if (prev && prev.data.length === s.data.length && s.data.every((r, i) => r.every((v, j) => v === prev.data[i][j]))) bump(1, 'Exactly the same readings as the previous survey (a duplicate copy?). It adds nothing to the trend; consider excluding it.');
+  let spikes = 0;
+  if (s.data.length === n) for (const c of [0, 1]) {
+    const r = checkReview(s, c, holeK(h)), nm = 'AB'[c];
+    
+    const topN = Math.max(8, Math.ceil(0.12 * n)), pf = prev && prev.data.length === n ? checkReview(prev, c, holeK(h)).flags : [];
+    const isEnd = i => i < topN || i >= n - topN, topF = r.flags.filter(isEnd), rest = r.flags.filter(i => !isEnd(i));
+    if (topF.length >= 2 && rest.length <= 1 && topF.filter(i => pf.includes(i)).length >= Math.ceil(0.4 * topF.length)) {
+      const rg = a => !a.length ? '' : a.length === 1 ? `${pts[a[0]].toFixed(1)} m` : `${pts[a[0]].toFixed(1)} to ${pts[a[a.length - 1]].toFixed(1)} m`, tp = topF.filter(i => i < topN), bt = topF.filter(i => i >= topN);
+      bump(1, `${nm} checksum failures only near the ${tp.length && bt.length ? 'top and bottom' : tp.length ? 'top' : 'bottom'} of the hole (${[rg(tp), rg(bt)].filter(Boolean).join(' and ')}), as in the previous survey: probably a persistent end effect (stick-up, casing, probe settling), not a bad survey. Treat movement there with care.`);
+      if (rest.length) bump(1, `Isolated ${nm} checksum anomaly at ${pts[rest[0]].toFixed(1)} m (#${rest[0] + 1}).`);
+      spikes += r.flags.length;
+      if (ref) { const cs = checksum(s, c).filter((v, i) => !r.flags.includes(i)), st = stats(cs); if (st.std > Math.max(r.guideStd, 3 * ref[c].std)) bump(st.std > Math.max(3 * r.guideStd, 5 * ref[c].std) ? 2 : 1, `${nm} checksum scatter away from the ends (std ${st.std.toFixed(1)}) is well above this hole's usual ${ref[c].std.toFixed(1)}.`); }
+      continue;
+    }
+    if (r.flags.length >= 3) bump(r.flags.length >= Math.max(5, Math.ceil(0.1 * n)) ? 2 : 1, `Several ${nm} checksum failures (readings ${r.flags.slice(0, 6).map(i => '#' + (i + 1)).join(', ')}${r.flags.length > 6 ? ', …' : ''}).`);
+    else if (r.flags.length) bump(1, `Isolated ${nm} checksum anomaly at ${r.flags.map(i => `${pts[i].toFixed(1)} m (#${i + 1})`).join(', ')}.`);
+    spikes += r.flags.length;
+    /* a change in mean checksum between surveys is cancelled by the two opposite passes (Mikkelsen 2003): noted, not flagged. Unequal changes are caught by the bias check. */
+    if (prev && prev.data.length === n) { const pm = stats(checksum(prev, c)).mean; if (Math.abs(r.st.mean - pm) > 30 * unitC(h)) good.push(`${nm} mean checksum changed ${(r.st.mean - pm).toFixed(0)} counts since the previous survey (cancels out; not an error by itself)`); }
+    if (ref && r.st.std > Math.max(r.guideStd, 3 * ref[c].std)) bump(r.st.std > Math.max(3 * r.guideStd, 5 * ref[c].std) ? 2 : 1, `${nm} checksum scatter (std ${r.st.std.toFixed(1)}) is well above this hole's usual ${ref[c].std.toFixed(1)}.`);
+  }
+  if (!spikes && s.data.length === n) good.push('no checksum spikes');
+  for (const e of errorChecks(h, s, prev)) bump(e.level, e.text);
+  { const sc = stepCheck(h, s, prev, ref); if (sc) bump(sc.level, sc.text); }
+  const label = level === 0 ? 'Pass' : level === 1 ? 'Review' : 'Potential bad survey';
+  return { level, label, reasons, good };
+}
+/* gaps in a time-stamped record (hourly SAA data and the like) */
+function dataGaps(times, nowMs) {
+  const t = times.slice().sort((a, b) => a - b); if (t.length < 3) return { frequent: false, n: t.length };
+  const gaps = t.slice(1).map((v, i) => v - t[i]), med = median(gaps), frequent = med < 36 * 3600e3 && med > 0;
+  const last = t[t.length - 1], out = { frequent, median: med, last, ageHours: nowMs ? (nowMs - last) / 3600e3 : NaN, daysSinceLast: nowMs ? (nowMs - last) / DAY : NaN, gaps: [] };
+  if (frequent) t.slice(1).forEach((v, i) => { const g = v - t[i]; if (g > 3 * med && g > 3 * 3600e3) out.gaps.push({ from: t[i], to: v, missing: Math.round(g / med) - 1 }); });
+  out.gaps.sort((a, b) => b.missing - a.missing); out.totalMissing = out.gaps.reduce((a, g) => a + g.missing, 0);
+  if (frequent && nowMs) out.missingNow = Math.max(0, Math.floor((nowMs - last) / med) - 1);
+  return out;
+}
+/* everything the dashboard and the summary table show for one hole */
+function summarize(h, base, opt, az0, nowMs) {
+  const sets = datedSorted(h, base); if (!sets.length || !surveyWhen(base)) return null;
+  const latest = sets[sets.length - 1], prevSet = sets.length > 1 ? sets[sets.length - 2] : base, pts = holePts(h);
+  const A = displacement(h, latest, base, 0, opt), B = displacement(h, latest, base, 1, opt);
+  const rr = A.cx.map((a, i) => Math.hypot(a, B.cx[i])); let mi = 0; rr.forEach((v, i) => { if (v > rr[mi]) mi = i; });
+  const zones = detectZones(h, latest, base, opt, sets, az0, 3), z = zones[0] || null;
+  const mk = level => {
+    const { rows, pts: sp } = levelSeries(h, sets, base, opt, level, az0), L = sp[sp.length - 1], Pv = sp[sp.length - 2];
+    const net = Math.hypot(L.a, L.b), prevStep = Pv ? { mm: Math.hypot(L.a - Pv.a, L.b - Pv.b), az: azimuthOf(L.a - Pv.a, L.b - Pv.b, az0) } : null;
+    return { level, rows, sp, net, az: azimuthOf(L.a, L.b, az0), prevStep, rates: rateWindows(sp, az0), reg: regressionRate(sp, null), reg365: regressionRate(sp, 365), acc: acceleration(sp), cps: changePoints(sp) };
+  };
+  const top = mk({ top: true }), zone = z ? mk({ lo: z.lo, hi: z.hi }) : null, main = zone || top;
+  const qref = qaRef(h);
+  let qa = qaSurvey(h, latest, prevSet === base ? null : prevSet, qref);
+  
+  const steps = []; let flip = null;
+  if (qref && qref.step) {
+    const bt0 = surveyWhen(base).getTime(), all = sets.concat([base]).sort((x, y) => surveyWhen(x) - surveyWhen(y)), every = [];
+    for (let i = 1; i < all.length; i++) { const c = stepCheck(h, all[i], all[i - 1], qref); if (c) every.push({ t: surveyWhen(all[i]).getTime(), mm: c.mm, s: all[i], v: c.v, bigI: c.bigI, big: c.big }); }
+    const mag = v => Math.hypot(...v.map(x => Math.hypot(x[0], x[1])));
+    for (let a = 0; a < every.length; a++) for (let b = a + 1; b < every.length; b++) {
+      const A = every[a], B = every[b]; if (Math.abs(A.bigI - B.bigI) > 2) continue;
+      const sum = A.v.map((x, i) => [x[0] + B.v[i][0], x[1] + B.v[i][1]]); if (mag(sum) < 0.15 * Math.min(mag(A.v), mag(B.v))) { A.flip = B.flip = true; }
+    }
+    /* an unpaired switch to the same state (odd number of switches) is part of the same flip */
+    for (const x of every) if (!x.flip) for (const y of every) if (y.flip && Math.abs(x.bigI - y.bigI) <= 2) { const d = x.v.map((q, i) => [q[0] - y.v[i][0], q[1] - y.v[i][1]]), e = x.v.map((q, i) => [q[0] + y.v[i][0], q[1] + y.v[i][1]]); if (Math.min(mag(d), mag(e)) < 0.15 * mag(y.v)) { x.flip = true; break; } }
+    const fl = every.filter(x => x.flip);
+    if (fl.length) {
+      const segs = [...new Set(fl.flatMap(x => x.v.map((y, i) => (Math.hypot(y[0], y[1]) > 0.25 * x.big ? i : -1)).filter(i => i >= 0)))].sort((p, q) => p - q), pts = holePts(h);
+      const k = holeK(h), dif = segs.map(i => [((latest.data[i][0] - latest.data[i][1]) - (base.data[i][0] - base.data[i][1])) * k, ((latest.data[i][2] - latest.data[i][3]) - (base.data[i][2] - base.data[i][3])) * k]);
+      const fm = Math.max(...fl.map(x => x.big));
+      let places = 1; for (let i = 1; i < segs.length; i++) if (segs[i] - segs[i - 1] > 2) places++;
+      flip = { n: fl.length, places, from: pts[segs[0]], to: pts[segs[segs.length - 1] + 1], size: fm, affectsNet: Math.max(...dif.map(d => Math.hypot(d[0], d[1]))) > 0.5 * fm, times: fl.map(x => x.t) };
+    }
+    for (const x of every) if (x.t > bt0 && !x.flip) steps.push({ t: x.t, mm: x.mm, s: x.s });
+  }
+  if (latest.rev && /^accepted/.test(latest.rev.status) && qa.level > 0) qa = { ...qa, level: 0, accepted: true, was: qa.level };
+  return { latest, base, prev: prevSet, n: sets.length, max: { mm: rr[mi], depth: pts[mi], idx: mi }, zones, zone: z, top, zoneSum: zone, main, qa, gaps: dataGaps(sets.concat([base]).map(s => surveyWhen(s).getTime()), nowMs), az0, steps, flip };
+}
+const fmt1 = v => (isFinite(v) ? v.toFixed(1) : 'n/a');
+/* where the flips are: one zone, or several separate depths (a flaky string) */
+const flipWhere = (F, f) => F.places > 1 ? `at ${F.places} separate depths between ${f(F.from)} and ${f(F.to)} m` : `between ${f(F.from)} and ${f(F.to)} m`;
+function interpret(S) {
+  const t = [], m = S.main, zt = S.zone ? `Movement is concentrated at ${fmt1(S.zone.lo)} to ${fmt1(S.zone.hi)} m (peak ${fmt1(S.zone.peak)} mm in one reading at ${fmt1(S.zone.peakDepth)} m).` : 'No candidate movement zone stands out in the incremental profile.';
+  t.push(zt);
+  t.push(`Net movement at the ${S.zone ? 'zone' : 'top of the hole'} since the baseline is ${fmt1(m.net)} mm toward ${isNaN(m.az) ? 'n/a' : m.az.toFixed(0) + '° (' + compass(m.az) + ')'}.`);
+  const r30 = m.rates[30], r90 = m.rates[90], lt = m.rates.long;
+  if (r90 && lt) { const ratio = lt.rate > 0 ? r90.rate / lt.rate : NaN; t.push(`The last 90 days ran at ${fmt1(r90.rate)} mm/yr against ${fmt1(lt.rate)} mm/yr since the baseline${isFinite(ratio) ? ` (${ratio >= 1.3 ? 'higher than' : ratio <= 0.7 ? 'lower than' : 'similar to'} the long-term rate)` : ''}.`); }
+  if (m.prevStep && m.prevStep.mm > 0 && S.zone && S.zone.net > 0) { const d = m.prevStep.az, a0 = m.az; if (isFinite(d) && isFinite(a0)) { const diff = Math.abs(((d - a0 + 540) % 360) - 180); t.push(`The latest increment points ${diff <= 30 ? 'in about the same direction as' : diff <= 60 ? 'somewhat away from' : 'in a clearly different direction from'} the established movement direction.`); } }
+  if (m.acc && m.acc.flag) t.push(`Rate ${m.acc.dir} from ${fmt1(m.acc.before)} to ${fmt1(m.acc.now)} mm/yr between the previous ${m.acc.days} days and the last ${m.acc.days} days.`);
+  if (S.flip) t.push(`Readings ${flipWhere(S.flip, fmt1)} switch back and forth between two states (${S.flip.n} switches of up to ${fmt1(S.flip.size)} mm, returning to the same values): a reading or processing artefact, not ground movement${S.flip.affectsNet ? '; the baseline and latest readings are in different states, so net movement at that depth includes it' : ''}.`);
+  if ((S.steps || []).length) t.push(`${S.steps.length} sudden step${S.steps.length > 1 ? 's' : ''} in the record (${S.steps.map(x => new Date(x.t).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + fmt1(x.mm) + ' mm').join('; ')}): figures that span ${S.steps.length > 1 ? 'them' : 'it'} include the jump.`);
+  if (m.cps.length) t.push('Possible change(s) in behaviour around ' + m.cps.map(c => new Date(c.t).toLocaleDateString('en', { month: 'short', year: 'numeric' }) + ` (${fmt1(c.before)} to ${fmt1(c.after)} mm/yr)`).join('; ') + '.');
+  return t;
+}
+const sumRow = (name, S) => {
+  const m = S ? S.main : null, f = (v, d) => (isFinite(v) ? v.toFixed(d) : '');
+  if (!S) return [name, '', '', '', '', '', '', '', '', '', '', '', ''];
+  return [name, surveyLabel(S.latest).replace(/,/g, ''), surveyLabel(S.base).replace(/,/g, ''), f(S.max.mm, 1), f(S.max.depth, 1), S.zone ? `${S.zone.lo.toFixed(1)}-${S.zone.hi.toFixed(1)}` : '', f(m.prevStep ? m.prevStep.mm : NaN, 1), f(m.rates[30] ? m.rates[30].rate : NaN, 1), f(m.rates[90] ? m.rates[90].rate : NaN, 1), f(m.rates.long ? m.rates.long.rate : NaN, 1), f(m.az, 0), compass(m.az), S.qa.label + (S.qa.reasons.length ? ': ' + S.qa.reasons.map(r => r.text).join(' ').replace(/,/g, ';') : '')];
+};
+const SUM_HEAD = ['Instrument', 'Last reading', 'Baseline', 'Total displacement max (mm)', 'Depth of max (m)', 'Candidate movement zone (m)', 'Movement since previous (mm)', '30-day rate (mm/yr)', '90-day rate (mm/yr)', 'Long-term rate (mm/yr)', 'Direction (deg)', 'Direction', 'QA status'];
+function summaryCsv(rowsByHole) { return [SUM_HEAD.join(',')].concat(rowsByHole.map(r => r.map(v => String(v).includes(',') ? `"${v}"` : v).join(','))).join('\n') + '\n'; }
+/* displacement-time table: every defined depth range, directions A and B (and resultant) side by side, with rates */
+function dtTable(h, base, opt, sets, ranges, rateHours) {
+  const S = sets.filter(s => surveyWhen(s) && !s.excluded).sort((a, b) => surveyWhen(a) - surveyWhen(b));
+  const t = S.map(s => surveyWhen(s).getTime()), bw = surveyWhen(base), t0 = bw ? bw.getTime() : t[0];
+  const cx = [0, 1].map(c => S.map(s => displacement(h, s, base, c, opt).cx));
+  const zones = ranges.map(r => {
+    const a = cx[0].map(c => dtValue(h, c, r[0], r[1])), b = cx[1].map(c => dtValue(h, c, r[0], r[1])), res = a.map((v, i) => Math.hypot(v, b[i])), hr = rateHours || 0.001;
+    return { r, label: `${r[0]}/${r[1]} m`, a, b, res, ra: lookbackRate(t, a, hr), rb: lookbackRate(t, b, hr), rr: lookbackRate(t, res, hr) };
+  });
+  return { S, t, days: t.map(x => (x - t0) / 864e5), zones };
+}
+/* ---- slope summary table row (per hole): zone-summed cumulative A/B points [{t(ms),a,b}] relative to the baseline at t0 ---- */
+const rateText = (v, dec) => { if (v == null || !isFinite(v)) return ''; const d = dec || 0, q = Math.pow(10, -d); return v < q / 2 ? '<' + q.toFixed(d) : v.toFixed(d); };
+function siteRow(pts, o) {
+  o = o || {}; const dec = o.dec || 0, az0 = o.az0 || 0, t0 = o.t0 != null ? o.t0 : (pts[0] ? pts[0].t : 0), D = 864e5;
+  const P = pts.filter(p => isFinite(p.t) && isFinite(p.a) && isFinite(p.b)).sort((x, y) => x.t - y.t), M = p => Math.hypot(p.a, p.b);
+  if (!P.length) return { years: [], since: null, cum: null, az: null, last: null, first: null, n: 0 };
+  const L = P[P.length - 1], first = P[0], years = (o.years || []).map(y => {
+    const inY = P.filter(p => new Date(p.t).getFullYear() === y), end = inY[inY.length - 1]; if (!end) return { y, rate: null, text: '', from: null, to: null, span: null };
+    const prev = P.filter(p => new Date(p.t).getFullYear() < y), st = prev.length ? prev[prev.length - 1] : { t: t0, a: 0, b: 0 }, days = (end.t - st.t) / D;
+    /* annualized vector movement rate: size of the vector change between the two surveys (not the change in distance from baseline) */
+    const ch = o.rateMode === 'dist' ? M(end) - M(st) : Math.hypot(end.a - st.a, end.b - st.b); /* 'dist' = older workbook method: change in distance from baseline */
+    const rate = days > 0 ? ch / days * YR : null; return { y, rate, text: rateText(rate, dec), from: st.t, to: end.t, span: days };
+  });
+  const dSince = (L.t - t0) / D, since = dSince > 0 ? M(L) / dSince * YR : null; /* points are measured from the baseline, so M(L) is the net vector movement */
+  return { years, since: { rate: since, text: rateText(since, dec) }, cum: { mm: M(L), text: M(L).toFixed(dec) }, az: azimuthOf(L.a, L.b, az0), last: L.t, first: first.t, n: P.length };
+}
+/* ---- movement-zone history: candidate zones tracked through the surveys ---- */
+function zoneHistory(h, base, opt, az0) {
+  const sets = datedSorted(h, base); if (sets.length < 2 || !surveyWhen(base)) return [];
+  const ix = sets.map((_, i) => i), step = Math.ceil(ix.length / 50), pick = [...new Set(ix.filter(i => i % step === 0).concat([ix.length - 1]))], tracks = [];
+  for (const i of pick) {
+    let zs = []; try { zs = detectZones(h, sets[i], base, opt, sets.slice(0, i + 1), az0, 3); } catch (e) {}
+    const hit = new Set();   // a track counts once per survey, even if two zones of that survey fall on it (was 13/12)
+    for (const z of zs) {
+      const t = tracks.find(k => z.lo < k.hi + 0.5 && z.hi > k.lo - 0.5);
+      if (t) { if (!hit.has(t)) { t.det++; hit.add(t); } t.last = i; t.lo = z.lo; t.hi = z.hi; } else { const nt = { first: i, last: i, det: 1, lo: z.lo, hi: z.hi }; tracks.push(nt); hit.add(nt); }
+    }
+  }
+  const lastI = pick[pick.length - 1];
+  return tracks.filter(t => t.det >= 2 || t.last === lastI).sort((a, b) => a.first - b.first).map((t, k) => {
+    const { pts } = levelSeries(h, sets, base, opt, { lo: t.lo, hi: t.hi }, az0), L = pts[pts.length - 1], rw = rateWindows(pts, az0);
+    return { id: 'SZ-' + (k + 1), firstDate: surveyWhen(sets[t.first]), lastDate: surveyWhen(sets[t.last]), lo: t.lo, hi: t.hi, det: t.det, of: pick.length, active: t.last === lastI, net: Math.hypot(L.a, L.b), az: azimuthOf(L.a, L.b, az0), r90: rw[90] ? rw[90].rate : NaN, rLong: rw.long ? rw.long.rate : NaN };
+  });
+}
+/* ---- alarm levels (set by the user; never inferred) ---- */
+const alarmIdx = (levels, v) => { let k = -1; (levels || []).forEach((L, i) => { if (isFinite(v) && L.level > 0 && Math.abs(v) >= L.level) k = Math.max(k, i); }); return k; };
+
+/* ---- probe bias helper: median change of every survey against the baseline (or the previous survey) ---- */
+function biasTable(h, base, mode) {
+  const n = holeN(h), k = holeK(h), S = h.surveys, bi = S.indexOf(base), out = [];
+  S.forEach((s, i) => {
+    if (s === base || s.excluded || s.data.length !== n) return;
+    const ref = mode === 'prev' ? S.slice(0, i).reverse().find(x => !x.excluded) : base; if (!ref || ref.data.length !== n || ref === s) return;
+    const mc = medianChanges(s, ref, stableIdx(h)), cs = c => stats(checksum(s, c)).mean, cr = c => stats(checksum(ref, c)).mean;
+    const ZA = Math.round(mc.ZA), ZB = Math.round(mc.ZB);
+    out.push({ i, s, ref, m: mc.m, ZA, ZB, effA: ZA * k * n, effB: ZB * k * n, csA: cs(0), csB: cs(1), dcsA: cs(0) - cr(0), dcsB: cs(1) - cr(1), cur: parseCorr(s), likely: Math.abs(ZA) > Math.max(3 * unitC(h), 2.5 * mc.seA) || Math.abs(ZB) > Math.max(3 * unitC(h), 2.5 * mc.seB), seA: mc.seA, seB: mc.seB });
+  });
+  return out;
+}
+
+/* ---- GTILT.OUT (time plot coordinates) reader and comparison ---- */
+function parseGtiltOut(text) {
+  const blocks = []; let cur = null;
+  const num = t => parseFloat(t.replace(/^(-?)\./, '$10.'));
+  for (const raw of text.split(/\r?\n/)) {
+    const ln = raw.trim(); if (!ln) continue;
+    let m = /Hole No\.?\s*(.*?)\s+Direction\s+([AB])/i.exec(ln);
+    if (m) { cur = { hole: m[1].trim(), dir: m[2].toUpperCase() === 'A' ? 0 : 1, labels: [], basis: '', rows: [] }; blocks.push(cur); continue; }
+    if (!cur) continue;
+    if (/^Rates based/i.test(ln)) { cur.basis = ln; continue; }
+    const lab = ln.match(/-?\d*\.?\d+\/-?\d*\.?\d+/g); if (lab && !/^\d{4}-\d{2}-\d{2}/.test(ln) && !cur.rows.length) { cur.labels = lab; continue; }
+    m = /^(\d{4}-\d{2}-\d{2}|\d{8})\s+(.+)$/.exec(ln); if (!m) continue;
+    const t = m[2].trim().split(/\s+/).map(num); if (t.some(isNaN) || t.length < 3 || (t.length - 1) % 2) continue;
+    const k = (t.length - 1) / 2, d = m[1].length === 8 ? `${m[1].slice(4)}-${m[1].slice(0, 2)}-${m[1].slice(2, 4)}` : m[1];
+    cur.rows.push({ date: d, days: t[0], disp: t.slice(1, 1 + k), rate: t.slice(1 + k) });
+  }
+  return blocks.filter(b => b.rows.length);
+}
+const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function compareOut(blocks, T) {
+  const res = [];
+  for (const b of blocks) {
+    const mine = T.S.map((s, i) => ({ date: isoDay(surveyWhen(s)), i })), used = new Set(), pairs = [];
+    b.rows.forEach(r => { const j = mine.findIndex(x => x.date === r.date && !used.has(x.i)); if (j >= 0) { used.add(mine[j].i); pairs.push([r, mine[j].i]); } });
+    const zones = [];
+    for (let z = 0; z < Math.min(b.rows[0].disp.length, T.zones.length); z++) {
+      const key = b.dir ? 'b' : 'a', rk = b.dir ? 'rb' : 'ra', rows = pairs.map(([r, i]) => ({ date: r.date, g: r.disp[z], j: T.zones[z][key][i], gr: r.rate[z], jr: T.zones[z][rk][i], days: r.days, jdays: T.days[i] }));
+      if (rows.every(x => x.g === 0 && x.gr === 0)) continue;
+      const dd = rows.map(x => Math.abs(x.g - x.j)), rd = rows.filter(x => isFinite(x.jr)).map(x => Math.abs(x.gr - x.jr));
+      zones.push({ z, glabel: b.labels[z] || '', jlabel: T.zones[z].label, rows, maxDisp: Math.max(0, ...dd), maxRate: Math.max(0, ...rd), maxDays: Math.max(0, ...rows.map(x => Math.abs(x.days - x.jdays))) });
+    }
+    res.push({ hole: b.hole, dir: b.dir, matched: pairs.length, gtiltRows: b.rows.length, opentiltRows: mine.length, zones, basis: b.basis });
+  }
+  return res;
+}
+if (typeof module !== 'undefined') module.exports = Object.assign(module.exports || {}, { zoneHistory, alarmIdx, biasTable, parseGtiltOut, compareOut, isoDay, dtTable, datedSorted, levelSeries, rateWindows, regressionRate, acceleration, changePoints, detectZones, errorChecks, qaRef, qaSurvey, dataGaps, summarize, interpret, sumRow, SUM_HEAD, summaryCsv, linFit, siteRow, rateText });
+
+
