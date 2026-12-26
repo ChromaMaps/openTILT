@@ -672,7 +672,8 @@ if (typeof document !== 'undefined') (function () {
       <hr><b>Casing compression / depth correction</b>
       <div class="hint">Pattern in Remarks1: reading number, compression (m) pairs, e.g. <code>11,.44,24,.77</code>. Marked with CMP! in Corrections. ${pat && !pats ? '<br><span class="badc">Remarks1 currently holds ordinary text, which will be replaced by the pattern.</span>' : ''}</div>
       <div style="margin:4px 0"><input type="text" id="cpat" style="width:100%" value="${esc(pats ? pat : '')}" placeholder="r1,s1,r2,s2,…"></div>
-      <label><input type="checkbox" id="ccmp" ${c.cmp ? 'checked' : ''}> depth correction on (toggle; reversible)</label>
+      <label><input type="checkbox" id="ccmp" ${c.cmpTok==='CMQ!'?'disabled':c.cmp?'checked':''}> depth correction on (toggle; reversible)</label>
+      <div class="hint">Experimental interpolation and strain adjustment. ${c.cmpTok==='CMQ!'?'Legacy CMQ! may already be corrected. No new depth correction applied.':c.cmp&&!depthPlan(corrSet,holeInterval(hole))?'Invalid depth pattern. No depth correction applied.':''}</div>
       <div style="margin:4px 0"><button class="sm" id="cpatall">Apply pattern to all ticked surveys</button></div>
       <hr><b>Casing spiral</b>
       <div style="margin:4px 0"><button class="sm" id="cspiral">Spiral data…</button> <label><input type="checkbox" id="cspon" ${spiralOn ? 'checked' : ''}> apply spiral correction</label></div>
@@ -695,14 +696,14 @@ if (typeof document !== 'undefined') (function () {
     };
     const patApply = multi => {
       const v = D.querySelector('#cpat').value.trim();
-      if (v && !parsePattern(v)) { notify('The pattern must be pairs "reading number, compression" separated by commas, e.g. 11,.44,24,.77'); return; }
+      if (v && (!parsePattern(v) || parsePattern(v).some(([r])=>r>holeN(hole)))) { notify('Use up to nine ordered, in-range pairs "reading number, compression" separated by commas, e.g. 11,.44,24,.77'); return; }
       for (const s of (multi ? selected() : [corrSet])) { if (v) setPattern(s, v); else clearPattern(s); }
       touch(); drawer();
     };
     D.querySelector('#cpat').onchange = () => patApply(false);
     D.querySelector('#cpatall').onclick = () => patApply(true);
     D.querySelector('#cspiral').onclick = spiralDialog;
-    D.querySelector('#cspon').onchange = e => { spiralOn = e.target.checked; render(); };
+    D.querySelector('#cspon').onchange = e => { spiralOn = e.target.checked; touch(); };
   }
   function setPattern(s, v) { if (!parsePattern((s.head[REMARK1] || '').trim())) s._remark1 = s.head[REMARK1]; s.head[REMARK1] = v.trim(); }
   function clearPattern(s) { if (parsePattern((s.head[REMARK1] || '').trim())) s.head[REMARK1] = s._remark1 !== undefined ? s._remark1 : ''; const c = parseCorr(s); c.cmp = false; setCorr(s, c); }
@@ -719,15 +720,14 @@ if (typeof document !== 'undefined') (function () {
     let rows = ''; for (let i = 0; i < n; i++) rows += `<tr><td>${i + 1}</td><td>${pts[i].toFixed(2)}</td><td><input type="text" data-i="${i}" value="${sp[i] || ''}" style="width:70px"></td></tr>`;
     const d = dialog('Casing spiral', `<div class="info">Cumulative twist of the A0 groove in degrees, clockwise going down, relative to the top. Enter the values you know, then Interpolate (the top is taken as zero, blanks and zeros are filled in, and the last known value is held below).</div><div class="scroll" style="max-height:50vh"><table style="border-collapse:collapse;width:100%"><tr><th>#</th><th>Depth (m)</th><th>Twist (deg)</th></tr>${rows}</table></div>`, [
       { label: 'Interpolate', onclick: d => {
-        const inp = d.qa('input'), v = inp.map(i => num(i.value) || 0), known = []; v.forEach((x, i) => { if (x) known.push(i); });
-        if (!known.length) { d.say('Enter at least one value.'); return false; }
-        const kp = [[-1, 0]].concat(known.map(i => [i, v[i]]));
-        for (let i = 0; i < n; i++) { let j = 1; while (j < kp.length && kp[j][0] < i) j++; if (j >= kp.length) inp[i].value = kp[kp.length - 1][1]; else { const [a, va] = kp[j - 1], [b, vb] = kp[j]; inp[i].value = +(va + (vb - va) * (i - a) / (b - a)).toFixed(4); } }
+        const inp = d.qa('input');
+        try { spiralValues(inp.map(i=>i.value), true).forEach((v,i)=>{ inp[i].value=v; }); d.say('Interpolated from the shallowest reading.'); }
+        catch(e) { d.say(e.message); }
         return false;
       } },
       { label: 'Clear', onclick: d => { d.qa('input').forEach(i => { i.value = ''; }); return false; } },
       { label: 'Cancel' },
-      { label: 'OK', primary: true, onclick: d => { hole.spiral = d.qa('input').map(i => num(i.value) || 0); if (!hole.spiral.some(x => x)) hole.spiral = null; spiralOn = !!hole.spiral; render(); drawer(); } }], { wide: false });
+      { label: 'OK', primary: true, onclick: d => { try { hole.spiral = spiralValues(d.qa('input').map(i=>i.value), false); } catch(e) { d.say(e.message); return false; } if (!hole.spiral.some(x => x)) hole.spiral = null; spiralOn = !!hole.spiral; touch(); drawer(); } }], { wide: false });
   }
 
   /* ---------- readings editor & checksums ---------- */
@@ -1089,7 +1089,7 @@ if (typeof document !== 'undefined') (function () {
   }
   /* all open logs side by side */
   function azFor(h) { const e = prefs.holes[holeName(h)] || {}; return e.skew !== undefined && e.skew !== '' ? +e.skew : +e.az0 || 0; }
-  function optFor(h) { const e = prefs.holes[holeName(h)] || {}; return { ...opt, delta: e.skew !== undefined && e.skew !== '' ? (+e.skew || 0) - (+e.az0 || 0) : 0 }; }
+  function optFor(h) { const e = prefs.holes[holeName(h)] || {}; return { ...opt, spiral: !!(opt.corr && (h === hole ? spiralOn : logs.find(L => L.hole === h)?.spiralOn)), delta: e.skew !== undefined && e.skew !== '' ? (+e.skew || 0) - (+e.az0 || 0) : 0 }; }
   function logRows() {
     stash(); return logs.map(L => { let S = null; try { S = summarize(L.hole, L.base, optFor(L.hole), azFor(L.hole), Date.now()); } catch (e) {} return sumRow(L.fileName.replace(/\.[^.]+$/, ''), S); });
   }
@@ -1142,7 +1142,7 @@ if (typeof document !== 'undefined') (function () {
   function projectObj() {
     stash();
     const keep = ['colorMode', 'symbols', 'lw', 'layout', 'company', 'path', 'elev', 'rateUnit', 'rateDays', 'timeMono', 'corrField', 'showGeo', 'latest', 'other', 'latestOn', 'colA', 'colB'], pp = {}; keep.forEach(k => { pp[k] = prefs[k]; });
-    const P0 = { app: 'openTILT', version: 1, saved: new Date().toISOString(), active: li, plot: pp, holes: prefs.holes, logs: logs.map(L => ({ fileName: L.fileName, firstDepth: L.hole.firstDepth, gtl: gtlText(L.hole, L.base, L.view), sensitivity: L.hole.surveys.map(s => s.sensitivity || null), base: L.hole.surveys.indexOf(L.base), checked: L.hole.surveys.map((s, i) => L.checked.has(s) ? i : -1).filter(i => i >= 0), view: L.view, env: L.env, spiral: L.hole.spiral || null })) };
+    const P0 = { app: 'openTILT', version: 1, saved: new Date().toISOString(), active: li, plot: pp, holes: prefs.holes, logs: logs.map(L => ({ fileName: L.fileName, firstDepth: L.hole.firstDepth, gtl: gtlText(L.hole, L.base, L.view), sensitivity: L.hole.surveys.map(s => s.sensitivity || null), base: L.hole.surveys.indexOf(L.base), checked: L.hole.surveys.map((s, i) => L.checked.has(s) ? i : -1).filter(i => i >= 0), view: L.view, env: L.env, spiral: L.hole.spiral || null, spiralOn: !!L.spiralOn })) };
     return P0;
   }
   function saveProject() {
@@ -1159,7 +1159,7 @@ if (typeof document !== 'undefined') (function () {
     for (const L of P0.logs) { let h; try { h = readGtl(L.gtl); } catch (e) { banner([`${L.fileName}: ${e.message}`]); continue; } if (Number.isFinite(L.firstDepth) && L.firstDepth > 0 && !isSaaHole(h)) h.firstDepth = L.firstDepth; if (Array.isArray(L.sensitivity)) h.surveys.forEach((s,i) => {
       const pair = L.sensitivity[i];
       if (Array.isArray(pair) && pair.length === 2 && pair.every(x => x === null || typeof x === 'string')) s.sensitivity = pair;
-    }); if (L.spiral) h.spiral = L.spiral; const lg = addLog(h, L.fileName, false); lg.base = h.surveys[L.base] || h.surveys[0]; lg.checked = new Set((L.checked || []).map(i => h.surveys[i]).filter(Boolean)); lg.view = L.view || { scales: {}, depth: null }; lg.env = L.env || null; lg.spiralOn = !!L.spiral; }
+    }); if (L.spiral) h.spiral = L.spiral; const lg = addLog(h, L.fileName, false); lg.base = h.surveys[L.base] || h.surveys[0]; lg.checked = new Set((L.checked || []).map(i => h.surveys[i]).filter(Boolean)); lg.view = L.view || { scales: {}, depth: null }; lg.env = L.env || null; lg.spiralOn = !!L.spiral && L.spiralOn !== false; }
     if (logs.length > first) { const k = Math.min(logs.length - 1, first + (P0.active || 0)); li = -1; activate(k); banner([`Opened project with ${logs.length - first} log(s).`]); }
   }
   function coloursDialog() {
@@ -1656,6 +1656,49 @@ if (typeof document !== 'undefined') (function () {
   const PDF_BUILTIN = { 'Standard report: A profile, A DT, B profile, B DT': ['cd:0', 'dt:0', 'cd:1', 'dt:1'], 'Profiles only (A and B)': ['cd:0', 'cd:1'], 'Profiles + absolute position': ['cd:0', 'ap:0', 'cd:1', 'ap:1'], 'Everything (A, B, resultant, plan view)': ['cd:0', 'ap:0', 'dt:0', 'sst:0', 'rate:0', 'cd:1', 'ap:1', 'dt:1', 'sst:1', 'rate:1', 'res:2', 'xy:2'] };
   const pdfPresetAll = () => ({ ...PDF_BUILTIN, ...(prefs.pdfPresets || {}) });
   function orderFromPicks(picks) { const set = new Set(picks), out = []; for (const dd of [0, 1]) for (const k of PDF_ORDER) if (set.has(k + ':' + dd)) out.push([k, dd]); for (const k of PDF_ORDER) if (set.has(k + ':2')) out.push([k, 0]); return out; }
+  function siDialog(review) {
+    if (!hole || !base || isSaaHole(hole) || holeUnits(hole)!=='M') return notify('Open a metric SI log with a baseline.');
+    syncSkew();
+    const sets=selected(), focus=(review && corrSet && !corrSet.excluded && hole.surveys.includes(corrSet) ? corrSet : sets.filter(s=>s!==base).pop()) || hole.surveys.filter(s=>!s.excluded).pop() || base;
+    let pages=[], csv='', page=0, enlarged=false;
+    const d=dialog('SI profiles and calculation review',`
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <select aria-label="Report layout" id="siLayout"><option value="classic">gTILT Classic</option><option value="rst">Inclinalysis style</option><option value="qa">Checksums and corrections</option></select>
+        <select aria-label="Survey for audit" id="siSet">${hole.surveys.map((s,i)=>'<option value="'+i+'" '+(s===focus?'selected':'')+' '+(s.excluded?'disabled':'')+'>'+esc(surveyLabel(s))+(s===base?' (initial)':'')+'</option>').join('')}</select>
+        <button id="siPrev">Previous</button><span id="siPage"></span><button id="siNext">Next</button><button id="siZoom">Enlarge</button>
+      </div><p id="siNote" class="hint"></p><div id="siView" style="background:white;border:1px solid #a9bbc8"></div>`,[
+      {label:'Close'},
+      {label:'Audit CSV',onclick:()=>{if (csv) download('SI-audit-'+(+pick.value+1)+'.csv',csv,'text/csv'); else d.say('Select Checksums and corrections for a single survey.');return false;}},
+      {label:'Export PDF',primary:true,onclick:async()=>{
+        if (!pages.length) return false;
+        const name='SI-'+layout.value+'.pdf';
+        const pdf=makePdf(await jpegPages(pages,d));
+        download(name,pdf,'application/pdf');d.say('PDF generated.');return false;
+      }}
+    ],{wide:true});
+    const layout=d.q('#siLayout'), pick=d.q('#siSet'), viewBox=d.q('#siView');
+    if(review) layout.value='qa';
+    function show() {
+      viewBox.innerHTML=pages[page]||'';
+      if(viewBox.firstChild) viewBox.firstChild.style.cssText='display:block;width:100%;height:auto;pointer-events:none;max-height:'+(enlarged?'none':'62vh');
+      d.q('#siPage').textContent=pages.length?(page+1)+' / '+pages.length:'—';
+      d.q('#siPrev').disabled=page===0; d.q('#siNext').disabled=page>=pages.length-1;
+    }
+    function refresh() {
+      const qa=layout.value==='qa';
+      pick.hidden=!qa; d.qa('.foot button').find(el=>el.textContent==='Audit CSV').hidden=!qa; pages=[]; csv=''; page=0; d.say('');
+      d.q('#siNote').textContent=(qa?'One survey • Raw checksums, A and B comparisons, then formula audit.':sets.length+' ticked surveys • Two pages per group of up to eight. Auto scales.')+' Uses current correction switches. Depth adjustment is experimental.'+(holeConst(hole)===25000?' Verify sensitivity 25000 against the probe calibration.':'');
+      try {
+        if(qa) ({pages,csv}=siReview.audit(hole,hole.surveys[+pick.value],base,opt));
+        else pages=siReview.profiles(hole,base,sets,opt,P(),layout.value==='rst');
+      } catch(e) { d.say(e.message); }
+      show();
+    }
+    layout.onchange=pick.onchange=refresh;
+    d.q('#siZoom').onclick=()=>{ enlarged=!enlarged; d.q('#siZoom').textContent=enlarged?'Fit page':'Enlarge'; show(); };
+    d.q('#siPrev').onclick=()=>{page--;show();}; d.q('#siNext').onclick=()=>{page++;show();};
+    refresh();
+  }
   function pdfDialog() {
     if (!hole) return;
     const dated = hole.surveys.some(s => surveyWhen(s)), hasT = hole.ranges.length > 0 && dated;
@@ -1934,13 +1977,13 @@ if (typeof document !== 'undefined') (function () {
     banner([`Saved as ${name}. Original untouched. ${hole.firstDepth ? 'Custom first depth is project-only. Save the project and enter '+firstReading(hole)+' m separately in gTILT.' : ''}`]);
   };
   $('fileProj').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) openProject(await f.text()); };
-  $('btnAnalyze').onclick = e => { if (!hole) return; e.stopPropagation(); menu(e.target, [{ h: 'Monitoring' }, ['Monitoring summary…', () => summaryDialog()], ['Review latest survey…', () => reviewDialog()], ['Review all surveys…', qaDialog], ['Site overview (all open holes)…', siteOverview], ['Movement and rates…', movementDialog], ['Candidate movement zones…', () => summaryDialog('zones')],
+  $('btnAnalyze').onclick = e => { if (!hole) return; e.stopPropagation(); menu(e.target, [{ h: 'Monitoring' }, ['Monitoring summary…', () => summaryDialog()], ['SI checksums and correction audit…', () => siDialog(true)], ['Review latest survey…', () => reviewDialog()], ['Review all surveys…', qaDialog], ['Site overview (all open holes)…', siteOverview], ['Movement and rates…', movementDialog], ['Candidate movement zones…', () => summaryDialog('zones')],
     null, ['Engineering tools', engToolItems()]]); };
   const engToolItems = () => [['Probe sensitivity (Cal_A / Cal_B)…', probeDialog], ['Readings and checksums…', () => readingsDialog()], ['Corrections panel (bias, rotation, calibration)', () => $('btnCorrToggle').click()], ['Probe bias helper…', biasDialog], ['Casing spiral…', spiralDialog], ['Compare with GTILT output…', compareOutDialog], ['Calculation audit…', auditDialog], ['Corrections report…', () => reportDialog('Corrections report', corrReport(hole), holeName(hole) + '_corrections.txt')], ['Compare logs…', compareDialog]];
   const exportResultsCsv = () => { const l = selected(); if (!l.length) { notify('Tick at least one survey first.'); return; } download(holeName(hole) + '_results.csv', resultsCsv(hole, l, base, opt), 'text/csv'); };
   const exportTimeCsv = () => { if (!hole.ranges.length) { notify('Define depth ranges first (Axes / scales…).'); return; } download(holeName(hole) + '_time.csv', timeCsv(hole, hole.surveys.filter(surveyWhen), base, hole.ranges, opt), 'text/csv'); };
   $('btnReadings').onclick = () => { if (!hole) { notify('Open a log first.'); return; } readingsDialog(); };
-  $('btnOut').onclick = e => { if (!hole) return; e.stopPropagation(); menu(e.target, [{ h: 'Reporting' }, ['One-page monitoring sheet…', sheetDialog], ['Slope report package (ZIP)…', () => slopeReportDialog()], ['Summary of readings table…', summaryTableDialog],
+  $('btnOut').onclick = e => { if (!hole) return; e.stopPropagation(); menu(e.target, [{ h: 'Reporting' }, ['SI profiles and audit PDF…', () => siDialog(false)], ['One-page monitoring sheet…', sheetDialog], ['Slope report package (ZIP)…', () => slopeReportDialog()], ['Summary of readings table…', summaryTableDialog],
     { h: 'Plots' }, ['Plot PDF (choose pages)…', pdfDialog], ['Batch plot PDF (all open logs)…', batchPdfDialog], ['Save plot as PNG', savePng], ['Print…', () => window.print()],
     { h: 'Data' }, ['Displacement-time table…', () => dtTableDialog()], ['Movement table…', () => movementDialog()], ['Results CSV (ticked surveys)', exportResultsCsv], ['Time-history CSV (DT ranges)', exportTimeCsv]]); };
   $('btnMore').onclick = e => { e.stopPropagation(); const h = !!hole, adv = !!prefs.ui.adv, H0 = h && li >= 0 && logs[li] ? hist() : null; menu(e.target, [
@@ -2447,7 +2490,7 @@ if (typeof document !== 'undefined') (function () {
       c('Displacement vs time table (A and B)', dtTableDialog, 'dt tabulate', 'hole'), c('Alarm levels…', alarmsDialog, 'trigger', 'hole'), c('Probe bias and checksum helper…', biasDialog, '', 'hole'), c('Compare with GTILT output…', compareOutDialog, 'verify out', 'hole'),
       c('Summary of readings table (per slope, for the report)', summaryTableDialog, 'report table word excel annualized rate'), c('Report for a slope (table, sheets and plots in one ZIP)', () => slopeReportDialog(), 'one click report slope zip pdf'), c('Slopes and hole register', registerDialog, 'slope line installation year status'), c('Compare logs / monitoring table', compareDialog, 'all holes', 'hole'), c('Next hole to check (overdue, flagged, data check)', () => goNextAttention(1), 'next review queue jump'), c('Previous hole to check', () => goNextAttention(-1), 'back'), c('Undo last field-data update', () => undoBatch(), 'batch revert folder', ''), c('Back up or restore settings', settingsBackupDialog, 'export import prefs alarms'), c('Site overview: all holes, overdue surveys', siteOverview, 'triage table due overdue schedule interval'), c('Monitoring events and overlays…', eventsDialog, 'rainfall', 'hole'), c('Calculation audit', auditDialog, 'trust confidence', 'hole'), c('Geology / stratigraphy…', stratDialog, '', 'hole'),
       c('Main header…', mainHeaderDialog, '', 'hole'), c('Spiral data…', spiralDialog, '', 'hole'), c('Corrections panel', clickId('btnCorrToggle'), 'za zb rota cal bias sensitivity', 'hole'), c('Probe sensitivity (Cal_A / Cal_B)…', probeDialog, 'sensitivity factor calibration probe serial cal_a cal_b', 'hole'), c('Plot colours…', coloursQuickDialog, 'colour color palette survey latest red'), c('Axes and zoom panel', clickId('btnAxes'), 'scale range', 'hole'), c('Plot settings', clickId('btnSettings'), 'layout symbols', 'hole'),
-      c('Select surveys by month / period…', periodDialog, 'tick', 'hole'), c('One-page monitoring sheet…', sheetDialog, 'report print pdf summary page', 'hole'), c('Export plots to PDF…', pdfDialog, '', 'hole'), c('Batch PDF: all open logs…', batchPdfDialog, '', 'hole'), c('Save plot as PNG', savePng, 'image', 'hole'), c('Print…', () => window.print(), '', 'hole'),
+      c('Select surveys by month / period…', periodDialog, 'tick', 'hole'), c('One-page monitoring sheet…', sheetDialog, 'report print pdf summary page', 'hole'), c('SI profiles and audit PDF…', () => siDialog(false), 'classic inclinalysis checksums histogram', 'hole'), c('Export plots to PDF…', pdfDialog, '', 'hole'), c('Batch PDF: all open logs…', batchPdfDialog, '', 'hole'), c('Save plot as PNG', savePng, 'image', 'hole'), c('Print…', () => window.print(), '', 'hole'),
       c('Plot: cumulative + incremental', setPt('cd'), '', 'hole'), c('Plot: casing profile (AP)', setPt('ap'), '', 'hole'), c('Plot: resultant', setPt('res'), '', 'hole'), c('Plot: displacement vs time (DT)', setPt('dt'), '', 'hole'), c('Plot: shear strain vs time (SST)', setPt('sst'), '', 'hole'), c('Plot: rate vs time', setPt('rate'), '', 'hole'), c('Plot: plan view', setPt('xy'), '', 'hole'),
       c('Direction A', () => document.querySelector('#dirSeg [data-d="0"]').click(), '', 'hole'), c('Direction B', () => document.querySelector('#dirSeg [data-d="1"]').click(), '', 'hole'), c('Raw view', () => document.querySelector('#procSeg [data-p=raw]').click(), '', 'hole'), c('Corrected view', () => document.querySelector('#procSeg [data-p=corr]').click(), '', 'hole'),
       c('Focus mode', () => focusSet(!document.body.classList.contains('focus')), 'hide panels'), c('Advanced tools on/off', toggleAdv, 'simple toolbar'), c('Undo', undo), c('Redo', redo), c('Refresh', refreshAll, 'redraw'), c('Include notes when printing on/off', togglePrintBars, 'print corrected raw qa strip'), c('Average the ticked surveys into a new set', averageTicked, 'mean combine', 'hole'), c('Preferences…', prefsDialog, 'settings heading')];
