@@ -23,6 +23,8 @@ Run `node tests/core.js` to check the synthetic examples. The checks cover segme
 
 Keep using gTILT alongside openTILT. Preserve original GTL files and exchange separate copies. Unchanged numeric rows retain original spacing. This preview is not certified for gTILT calculation parity. Before relying on edited exports, reopen copies in gTILT and compare survey count, dates, sign, depth, probe serial, sensitivity settings, baseline, corrected readings, plotted profiles and reported precision.
 
+**Current sensitivity workflow** — Use gTILT's default import as the reference. Leave sensitivity settings as imported in gTILT. No routine manual calibration entry is required. For validation, import the same field file into separate copies of the same starting log in each program. Compare the stored readings, corrections and displacement profiles before accepting equivalence. Flag differences for review.
+
 The hole constant, raw RPP sensitivity inputs and survey calibration corrections are distinct. Search for **Probe sensitivity** to inspect them. Raw RPP A/B values remain in the portable project and recovery snapshot. A GTL copy alone does not carry this extra project metadata. New RPP imports start without the preceding survey's correction text or probe serial. Review corrections after each import, including repeat readings with the same probe. Verify prior imports from earlier builds. No automatic sensitivity conversion is assumed.
 
 ## Agreed design direction
