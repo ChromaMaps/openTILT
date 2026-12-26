@@ -1,0 +1,19 @@
+# Only track reviewed application assets and synthetic tests.
+*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/index.html
+!/docs/
+!/docs/**/
+!/docs/**/*.md
+!/src/
+!/src/**/
+!/src/**/*.js
+!/src/**/*.css
+!/tests/
+!/tests/**/
+!/tests/**/*.js
+!/tools/
+!/tools/**/
+!/tools/**/*.mjs
