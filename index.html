@@ -574,7 +574,7 @@ aside.left .pnl { border-color:var(--tb-border); box-shadow:none; }
   <span style="display:none"><button id="btnOpen"></button><button id="btnImport"></button></span>
   <span class="split"><button id="btnSave" title="Download a copy of this log as a .gtl file. Your original file is never changed.">Save copy (.gtl)</button><button class="caret" id="btnSaveMenu" aria-label="More ways to save" title="More ways to save: over the original, save as, all logs, project">▾</button></span>
   
-  <span class="tgrp"><button id="btnAnalyze">Analyze ▾</button><button id="btnOut">Report ▾</button><button id="btnReadings" title="Readings and checksums: edit readings, swap A/B, reverse A0/A180, apply factors">Readings</button></span>
+  <span class="tgrp"><button id="btnAnalyze">Analyze ▾</button><button id="btnTabulate" title="Survey tables and plot coordinates">Tabulate</button><button id="btnOut">Report ▾</button><button id="btnReadings" title="Readings and checksums: edit readings, swap A/B, reverse A0/A180, apply factors">Readings</button></span>
   <span style="display:none"><button id="btnUndo" disabled></button><button id="btnRedo" disabled></button><button id="btnRefresh"></button><button id="btnHelp"></button></span>
   <span class="tgrp tgrp-r"><button id="btnPal" title="Search every command (Ctrl+K)">🔍 Search</button><button id="btnTheme" title="Night mode on/off" aria-label="Night mode">☾</button></span>
   <button id="btnMore" title="Project, edit, preferences, audit and other tools">More ▾</button>
@@ -618,9 +618,13 @@ aside.left .pnl { border-color:var(--tb-border); box-shadow:none; }
     <div class="ptool" id="ptool">
       <select id="ptype">
         <option value="cd">Displacement: cumulative + incremental</option>
+        <option value="paircd">Cumulative displacement · A and B</option>
+        <option value="pairid">Incremental displacement · A and B</option>
+        <option value="pairap">Absolute position · A and B</option>
         <option value="ap">Casing profile / absolute position (AP)</option>
         <option value="res">Resultant displacement + azimuth</option>
         <option value="dt">Displacement vs time (DT)</option>
+        <option value="rdt">Resultant displacement vs time</option>
         <option value="sst">Shear strain vs time (SST)</option>
         <option value="rate">Rate vs time</option>
         <option value="xy">Plan view: movement direction</option>
