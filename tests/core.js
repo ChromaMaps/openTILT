@@ -274,3 +274,40 @@ const excelText=['INCLINOMETER TIME PLOT COORDINATES','Rates based on latest inc
 assert.deepEqual(core.parseGtiltOut(excelText)[0].labels,['.2/1.2','1.2/3.2','3.2/5.2'])
 console.log('Passed Classic clock transition, duplicate time, placement and Excel column checks.')
 
+
+// Synthetic processed Atlas_3 cases. No field exports or vendor files.
+{
+  const name='demo_800001_2_500.dat', mode='GT500'
+  const row=(s,x=1,z=0.5)=>'"2024-02-01 10:00:'+s+'",0,500,1,0,0,0,'+x+',2,'+z+',4,6,1,'
+  const parse=(...rows)=>core.parseAtlas3(rows.join('\n'))
+  const p=parse(row('10'),row('01'),row('13',1,0.4))
+  assert.equal(core.atlasProfile(p),mode)
+  assert.equal(p.datasets[2].violations.length,2)
+  const log=core.atlasLog(name,p,mode)
+  const apply=batch=>core.applyAtlas(log,batch,name,mode,batch.datasets.map((_,i)=>i))
+  assert.equal(apply(p).length,2)
+  assert.deepEqual(log.surveys[0].data[0],[150,-150,-200,200])
+  assert.equal(core.surveyWhen(log.surveys[1])-core.surveyWhen(log.surveys[0]),9000)
+  assert.equal(log.atlasReview.length,1)
+  assert.equal(apply(p).length,0)
+  assert.equal(core.atlasPlan(log,parse(row('01',1.00001)),name,mode).conflicts.length,1)
+  assert.equal(apply(parse(row('01'),row('22'))).length,1)
+  assert.equal(log.atlasReview.length,1)
+  assert.equal(parse(row('10'),row('10',2),row('11')).nOk,1)
+  assert.equal(parse(row('10'),row('10')).nOk,1)
+  assert.equal(parse(row('01'),row('02').replace('02-01','02-31')).nOk,1)
+  assert.equal(parse(row('01'),row('02').replace('1,2,0.5',',2,0.5')).nOk,1)
+  assert.equal(core.atlasProfile(parse(row('01').replace('500,1','500,0'))),'')
+  assert.throws(()=>core.atlasPlan(log,p,'demo_800002_2_500.dat',mode),/serial/)
+  assert.throws(()=>core.atlasPlan(log,p,name,'base'),/Incompatible/)
+  const reopened=core.readGtl(core.writeGtl(log))
+  assert.equal(reopened.header[5],'0.25')
+  assert.equal(core.holeInterval(reopened),0.5)
+  assert.equal(core.atlasTime(reopened.surveys[0]),'2024-02-01 10:00:01')
+  assert.equal(core.atlasPlan(reopened,p,name,mode).duplicates.length,2)
+  reopened.surveys.forEach(s=>s.head[s.head.length-2]='')
+  assert.equal(core.atlasPlan(reopened,p,name,mode).conflicts.length,2)
+  assert.equal(core.holeInterval(core.readGtl(core.writeGtl(reopened))),0.25)
+  assert.deepEqual(core.atlasFaces({x:[0,0.01,0.04],y:[0,-0.01,0.02]}),[[1,-2,-1,2],[1,0,1,0]])
+  console.log('Passed Classic array precision, timestamp, conflict, review, update and GTL checks.')
+}
