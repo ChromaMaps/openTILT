@@ -1301,7 +1301,7 @@ if (typeof document !== 'undefined') (function () {
       <label>Rate <select id="t_rate"><option value="24">gTILT Classic · 24-hour lookback</option><option value="prev">Latest increment</option><option value="168">7-day lookback</option><option value="720">30-day lookback</option><option value="2160">90-day lookback</option><option value="8760">365-day lookback</option></select></label>
       <label>Rate unit <select id="t_unit"><option value="day">mm/day</option><option value="yr">mm/year</option></select></label>
       <label><input type="checkbox" id="t_res"> Resultant (A and B combined)</label></div>
-      <div class="hint" style="margin:4px 0">Displacement of each depth range relative to its lower bound, measured from the baseline (${esc(surveyLabel(base))}), ${opt.corr || opt.cmp ? 'corrected' : 'raw'} data${opt.delta ? ', axes rotated' : ''}. Days are counted from the baseline. Classic uses the previous increment at gaps of 24 h or more. For shorter gaps it fits earlier readings to estimate the position 24 h ago. Before 48 h of history, all available prior readings are used, with the first interval as a fallback.</div>
+      <div class="hint" style="margin:4px 0">Displacement of each depth range relative to its lower bound, measured from the baseline (${esc(surveyLabel(base))}), ${opt.corr || opt.cmp ? 'corrected' : 'raw'} data${opt.delta ? ', axes rotated' : ''}. Days use recorded start times without daylight-saving shifts. Assumed noon and parsed legacy times need review. Match the rate setting on your gTILT export. Classic uses the previous increment at gaps of 24 h or more. For shorter gaps it fits earlier readings to estimate the position 24 h ago. Before 48 h of history, all available prior readings are used, with the first interval as a fallback.</div>
       <div class="scroll" style="max-height:58vh"><table class="sumtbl" id="t_tbl"></table></div><div class="hint" id="t_msg" style="margin-top:4px"></div>`;
     const d = dialog('Displacement vs time table', body, [{ label: 'Close' },
       { label: 'Copy (Excel)', onclick: () => { copyText(toRows().map(r => r.join('\t')).join('\n'), { say: () => d.say('Copied to the clipboard. Paste into Excel or Word.') }); return false; } },
@@ -1312,8 +1312,8 @@ if (typeof document !== 'undefined') (function () {
     const fr = v => { if (!isFinite(v)) return ''; const k = o.unit === 'yr' ? 365.25 : 1; return (v * k).toFixed(o.unit === 'yr' ? 1 : 4); };
     const AL = alarmsActive(), stat = (z, i) => { if (!AL) return ''; const dk = alarmIdx(AL.dt, Math.max(Math.abs(z.a[i]), Math.abs(z.b[i]))), rk = alarmIdx(AL.rate, Math.max(Math.abs(z.ra[i]) || 0, Math.abs(z.rb[i]) || 0)), k = Math.max(dk, rk); return k < 0 ? 'below' : ((AL.dt[k] || AL.rate[k] || {}).label || 'exceeded'); };
     const compute = () => { syncSkew(); const sets = o.all ? hole.surveys : selected(); T = dtTable(hole, base, opt, sets, hole.ranges, o.rate === 'prev' ? 0.001 : +o.rate); };
-    const heads = () => { const u = o.unit === 'yr' ? 'mm/yr' : 'mm/day', cols = ['Date', 'Days']; T.zones.forEach(z => { cols.push(`${z.label} A (mm)`, `${z.label} B (mm)`); if (o.res) cols.push(`${z.label} Resultant (mm)`); cols.push(`${z.label} A rate (${u})`, `${z.label} B rate (${u})`); if (o.res) cols.push(`${z.label} Resultant rate (${u})`); if (AL) cols.push(`${z.label} vs your levels`); }); return cols; };
-    const bodyRows = () => T.S.map((s, i) => { const w = surveyWhen(s), r = [`${w.getFullYear()}-${String(w.getMonth() + 1).padStart(2, '0')}-${String(w.getDate()).padStart(2, '0')}`, f(T.days[i], T.days[i] < 1000 ? 2 : 0)]; T.zones.forEach(z => { r.push(f(z.a[i], 3), f(z.b[i], 3)); if (o.res) r.push(f(z.res[i], 3)); r.push(fr(z.ra[i]), fr(z.rb[i])); if (o.res) r.push(fr(z.rr[i])); if (AL) r.push(stat(z, i)); }); return r; });
+    const heads = () => { const u = o.unit === 'yr' ? 'mm/yr' : 'mm/day', cols = ['Date', 'Start', 'Days']; T.zones.forEach(z => { cols.push(`${z.label} A (mm)`, `${z.label} B (mm)`); if (o.res) cols.push(`${z.label} Resultant (mm)`); cols.push(`${z.label} A rate (${u})`, `${z.label} B rate (${u})`); if (o.res) cols.push(`${z.label} Resultant rate (${u})`); if (AL) cols.push(`${z.label} vs your levels`); }); return cols; };
+    const bodyRows = () => T.S.map((s, i) => { const w = surveyWhen(s), r = [`${w.getFullYear()}-${String(w.getMonth() + 1).padStart(2, '0')}-${String(w.getDate()).padStart(2, '0')}`, dtClock(s).label, f(T.days[i], 2)]; T.zones.forEach(z => { r.push(f(z.a[i], 3), f(z.b[i], 3)); if (o.res) r.push(f(z.res[i], 3)); r.push(fr(z.ra[i]), fr(z.rb[i])); if (o.res) r.push(fr(z.rr[i])); if (AL) r.push(stat(z, i)); }); return r; });
     const toRows = () => [heads()].concat(bodyRows());
     const gtiltOut = () => {      // layout of GTILT's own GTILT.OUT (rates per day, based on the chosen lookback), A then B
       const pad = (s, n) => String(s).padStart(n), out = [];
@@ -1326,10 +1326,10 @@ if (typeof document !== 'undefined') (function () {
       return out.join('\r\n');
     };
     const draw = () => {
-      compute(); const hd = heads(), rows = bodyRows(), per = hd.length > 2 ? (hd.length - 2) / T.zones.length : 0;
-      let h1 = '<tr><th rowspan="2">Date</th><th rowspan="2">Days</th>' + T.zones.map(z => `<th colspan="${per}" style="text-align:center;border-left:2px solid #ccd">Depth ${z.label}</th>`).join('') + '</tr><tr>';
+      compute(); const hd = heads(), rows = bodyRows(), per = hd.length > 3 ? (hd.length - 3) / T.zones.length : 0;
+      let h1 = '<tr><th rowspan="2">Date</th><th rowspan="2">Start</th><th rowspan="2">Days</th>' + T.zones.map(z => `<th colspan="${per}" style="text-align:center;border-left:2px solid #ccd">Depth ${z.label}</th>`).join('') + '</tr><tr>';
       T.zones.forEach(() => { const u = o.unit === 'yr' ? '/yr' : '/day'; h1 += `<th style="border-left:2px solid #ccd">A mm</th><th>B mm</th>${o.res ? '<th>Res. mm</th>' : ''}<th>A rate${u}</th><th>B rate${u}</th>${o.res ? '<th>Res. rate' + u + '</th>' : ''}${AL ? '<th>vs your levels</th>' : ''}`; }); h1 += '</tr>';
-      d.q('#t_tbl').innerHTML = h1 + rows.map(r => '<tr>' + r.map((v, i) => `<td class="n"${i > 1 && (i - 2) % per === 0 ? ' style="border-left:2px solid #ccd"' : ''}>${v}</td>`).join('') + '</tr>').join('');
+      d.q('#t_tbl').innerHTML = h1 + rows.map(r => '<tr>' + r.map((v, i) => `<td class="n"${i > 2 && (i - 3) % per === 0 ? ' style="border-left:2px solid #ccd"' : ''}>${v}</td>`).join('') + '</tr>').join('');
       d.q('#t_msg').textContent = `${rows.length} surveys, ${T.zones.length} depth range(s). Change the ranges in Plot settings → Axes / scales.`;
     };
     d.q('#t_all').onchange = e => { o.all = e.target.value === '1'; draw(); };
@@ -1507,25 +1507,26 @@ if (typeof document !== 'undefined') (function () {
         if (b.missing) warnings.push(b.missing + ' missing or out-of-bounds depth range(s) skipped.');
         if (b.inferred) warnings.push('Unlabelled columns use project ranges. Confirm depths.');
         if (!b.zones.length) warnings.push('No comparable values. Check dates, depth ranges and baseline.');
-        if (b.zones.some(z => z.maxDays > 0.01)) warnings.push('Elapsed times differ by more than 0.01 day. Check the baseline and survey times.');
+        if (b.zones.some(z => z.rows.some(r => Math.abs(r.days-r.jdays) > r.dayTolerance))) warnings.push('Elapsed times differ beyond display precision. Check the baseline and survey times.');
         const rows = b.zones.map(z => {
           const max = z.maxDisp;
           const rate = z.maxRate === null ? '—' : z.maxRate.toFixed(5);
-          const match = max <= 0.00050001;
+          const match = max <= 0.00050001 && (z.maxRate === null || z.maxRate <= .00005001)
+            && z.rows.every(r => Math.abs(r.days-r.jdays) <= r.dayTolerance);
           return `<tr><td>${z.z+1}</td><td>${esc(z.glabel || 'Project range')} / ${esc(z.jlabel)}</td><td>${z.rows.length}</td>
             <td>${max.toFixed(5)}</td><td>${rate}</td><td>${match ? 'Within rounding' : 'Review'}</td></tr>`;
         }).join('');
         const differences = b.zones.flatMap(z => z.rows.map(r => ({...r,zone:z.z+1})))
-          .filter(r => Math.abs(r.g-r.j) > .00050001)
+          .filter(r => Math.abs(r.g-r.j) > .00050001 || (Number.isFinite(r.gr) && Math.abs(r.gr-r.jr) > .00005001))
           .sort((a,b) => Math.abs(b.g-b.j)-Math.abs(a.g-a.j)).slice(0,6);
         return `<h3>Direction ${'AB'[b.dir]} · ${esc(b.hole)} · ${b.matched}/${b.gtiltRows} reference dates paired</h3>
           ${warnings.map(msg => '<p class="badc">'+esc(msg)+'</p>').join('')}
-          ${rows ? '<table class="sumtbl"><tr><th>Zone</th><th>Export / comparison depths</th><th>Pairs</th><th>Max Δ mm</th><th>Max Δ mm/day</th><th>Displacement</th></tr>'+rows+'</table>' : ''}
-          ${differences.map(r => '<div>'+esc(r.date)+' · zone '+r.zone+' · gTILT '+r.g+' vs openTILT '+r.j.toFixed(5)+' mm</div>').join('')}`;
+          ${rows ? '<table class="sumtbl"><tr><th>Zone</th><th>Export / comparison depths</th><th>Pairs</th><th>Max Δ mm</th><th>Max Δ mm/day</th><th>Comparison</th></tr>'+rows+'</table>' : ''}
+          ${differences.map(r => '<div>'+esc(r.date)+' · zone '+r.zone+' · gTILT '+r.g+' vs openTILT '+r.j.toFixed(5)+' mm'+(Number.isFinite(r.gr) && Number.isFinite(r.jr) ? ' · '+r.gr+' vs '+r.jr.toFixed(6)+' mm/day' : '')+'</div>').join('')}`;
       });
       d.q('#co_res').innerHTML = '<p>Current log: <b>'+esc(holeName(hole))+'</b> · Baseline: '+esc(surveyLabel(base))+
         ' · Corrections '+(opt.corr ? 'on' : 'off')+' · Compression '+(opt.cmp ? 'on' : 'off')+'</p>'+html.join('')+
-        '<p class="hint">Within rounding means a maximum displacement difference of 0.0005 mm for three-decimal exports. A dash means no comparable rates. Only the listed pairs were compared. No project settings were changed.</p>';
+        '<p class="hint">Within rounding means differences up to 0.0005 mm and 0.00005 mm/day for comparable values, with elapsed days checked at Classic display precision. A dash means no comparable rates. Only the listed pairs were compared. No project settings were changed.</p>';
     }
   }
   /* ---------- batch PDF for every open log ---------- */
