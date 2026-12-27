@@ -47,10 +47,10 @@ const siReview = (() => {
         if (i%Math.ceil(bins.length/6)===0) g+=label(left,325,fmt(v.lo),10);
       });
       g+=rect(x,308,360,1,blue)+label(x,348,'Bin starts in counts    /    Width '+width+'    /    Orange = flagged',11);
-      const rows=[['Mean  /  median',fmt(st.mean)+'  /  '+st.median],['Sample SD  /  min … max',(st.n>1?fmt(st.std):'—')+'  /  '+st.min+' … '+st.max],
+      const rows=[['gTILT mean  /  population SD',Math.round(st.mean)+'  /  '+Math.round(st.populationStd)],['Mean  /  median',fmt(st.mean)+'  /  '+st.median],['Sample SD  /  min … max',(st.n>1?fmt(st.std):'—')+'  /  '+st.min+' … '+st.max],
         ['Flag if distance from median exceeds',fmt(q.thr)],['Largest adjacent change',q.jumps.length?q.jumps[0].jump+' at '+holePts(h)[q.jumps[0].i]+' m':'—']];
-      rows.forEach(([a,v],i)=>{const y=383+i*32;g+=rect(x,y-19,360,28,i%2?'#fff':'#eef4f7')+label(x+6,y,a)+label(x+354,y,v,12,blue,'end');});
-      g+=label(x,520,'Flagged depths (m)    /    First eight',12,teal)+label(x,545,q.flags.slice(0,8).map(i=>holePts(h)[i]).join(', ')||'None',11);
+      rows.forEach(([a,v],i)=>{const y=378+i*27;g+=rect(x,y-19,360,25,i%2?'#fff':'#eef4f7')+label(x+6,y,a)+label(x+354,y,v,12,blue,'end');});
+      g+=label(x,528,'Flagged depths (m)    /    First eight',12,teal)+label(x,545,q.flags.slice(0,8).map(i=>holePts(h)[i]).join(', ')||'None',11);
     }
     return pageWrap(g+label(40,591,'Screening only. Threshold = larger of 3 × axis guide and 6 × scaled median absolute deviation. See CSV for every depth.',12)+footer(h,opt));
   }
