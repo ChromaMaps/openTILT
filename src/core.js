@@ -20,7 +20,7 @@ function surveyWhen(s) {
   const t = parseInt(surveyTime(s) || '0', 10);
   if (!isNaN(t) && t % 100 < 60 && t < 2400) {
     const hh = Math.floor(t / 100), mm = t % 100;
-    dt.setHours(hh, mm);
+    dt.setHours(hh, mm, Number(atlasTime(s).slice(-2)));
     /* daylight-saving gap (e.g. 02:00-02:59 on the spring-forward day): that wall time does not exist locally and JS would
        move it an hour on, onto real readings. SAA loggers often keep standard time, so such readings are real: place them
        in the last minute before the gap, in order, so they stay distinct. Labels are built from the stored text, not from this. */
@@ -30,13 +30,13 @@ function surveyWhen(s) {
 }
 const pad2 = n => String(n).padStart(2, '0');
 function surveyShort(s) { const w = surveyWhen(s); return w ? `${w.getDate()} ${MONTHS[w.getMonth()]} ${w.getFullYear()}` : `invalid date '${s.head[0].trim()}'`; }
-function surveyLabel(s) { const w = surveyWhen(s); if (!w) return `[invalid date '${s.head[0].trim()}'] ${s.head[1].trim()}`; const t = parseInt(surveyTime(s) || '0', 10) || 0; return `${surveyShort(s)}  ${pad2(Math.floor(t / 100))}:${pad2(t % 100)}`; }
+function surveyLabel(s) { const w = surveyWhen(s); if (!w) return `[invalid date '${s.head[0].trim()}'] ${s.head[1].trim()}`; const t = parseInt(surveyTime(s) || '0', 10) || 0; return `${surveyShort(s)}  ${pad2(Math.floor(t / 100))}:${pad2(t % 100)}${atlasTime(s).slice(16)}`; }
 function surveySerial(s) { return s.head.length > 5 ? s.head[5].trim() : ''; }
 
 const holeName = h => h.header[0].trim();
 const holeSite = h => h.header[3].trim();
 const holeUnits = h => h.header[4].trim().toUpperCase();
-const holeInterval = h => parseFloat(h.header[5]);
+const holeInterval = h => atlas500(h) ? 0.5 : parseFloat(h.header[5]);
 const holeOffset = h => { const v = parseFloat(h.header[6]); return isNaN(v) && /^\s*m?\s*$/i.test(h.header[6] || '') ? 0 : v; };   // GTILT leaves it as "m" when the top offset is zero
 const holeN = h => parseInt(h.header[7].trim().split(/\s+/)[0], 10);
 const holeConst = h => parseFloat(h.header[11]);
@@ -83,6 +83,11 @@ function readGtl(text) {
   if (!h.surveys.length) throw new Error('No surveys found in this .gtl file.');
   h.marks = marks;
   const declared = parseInt(lines[12].trim().split(/\s+/)[0], 10);
+  const marker=h.surveys.map(s=>/^OT3 (GT500|base|top) /.exec(s.head.at(-2)||'')?.[1]).find(Boolean);
+  if(marker) {
+    h.atlasMode=marker;
+    if(marker==='GT500' && parseFloat(h.header[5])===0.25 && holeConst(h)===12500 && holeUnits(h)==='M') h.nativeAtlas500=true;
+  }
   if (declared !== h.surveys.length) h.warnings.push(`Header says ${declared} surveys but ${h.surveys.length} were found.`);
   const bad = h.surveys.filter(s => !surveyWhen(s));
   for (const s of bad.slice(0, 5)) h.warnings.push(`A survey has the date field '${s.head[0].trim()}' (time ${s.head[1].trim()}), which is not a valid MMDDYYYY date. Use the "Fix date" button next to it in the list.`);
@@ -342,7 +347,7 @@ function addImported(h, imp, date, time, name) {
   }
   const tpl = h.surveys.length ? h.surveys[h.surveys.length - 1].head : null;
   // .csv: a clean header like GTILT writes (date, time, probe, reel); other kinds copy the last survey's header as before
-  const head = imp.kind === 'csv' ? new Array(tpl && tpl.length >= 8 ? tpl.length : 14).fill('')
+  const head = imp.kind === 'atlas' ? new Array(14).fill('') : imp.kind === 'csv' ? new Array(tpl && tpl.length >= 8 ? tpl.length : 14).fill('')
     : tpl ? tpl.slice() : ['', '', '', '', '', '', '', '', '', '', '', 'CN', '', ''];
   const s = { head, data: imp.data };
   if (imp.kind === 'rpp') {
@@ -373,6 +378,171 @@ const stripBom = t => t.replace(/^(\ufeff|\u00ef\u00bb\u00bf)/, '');   // UTF-8 
 const looksLikeAtlas3 = text => /^\s*"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}"\s*,/.test(stripBom(text.slice(0, 300)));
 const looksLikeRawSaa = text => { const h = text.slice(0, 1500); return /^\s*"?TOA5/.test(h) || /ACC_VALUES/.test(h); };
 
+// The Classic Atlas_3 profile is deliberately narrow. Do not infer it from a first depth alone.
+// Only uncompressed little-endian MAT v5 Cartesian exports. Unknown layouts fail closed.
+function atlasMat(buffer) {
+  const view=new DataView(buffer), result=Object.create(null), u=i=>view.getUint32(i,true);
+  const check=ok=>{if(!ok) throw Error('Unsupported processed reference');};
+  check(view.getUint16(126,true)===0x4d49);
+  let pos=128;
+  function tag(limit) {
+    const code=u(pos), small=code>>>16, n=small||u(pos+4), start=pos+(small?4:8);
+    pos+=small?8:8+8*Math.ceil(n/8);
+    check((!small||n<=4)&&pos<=limit);
+    return new Uint8Array(buffer,start,n);
+  }
+  const str=a=>new TextDecoder().decode(a).split('\0')[0];
+  function load(limit,level) {
+    check(level<12 && u(pos)===14);
+    const end=pos+8+u(pos+4);
+    check(end<=limit);
+    pos+=8;
+    const type=tag(end)[0], dims=tag(end);
+    check(dims.length>=8);
+    const count=u(dims.byteOffset)*u(dims.byteOffset+4), key=str(tag(end));
+    let v;
+    if(type===1) {
+      check(count<=4096);
+      v=Array.from({length:count},()=>load(end,level+1));
+    } else if(type===2) {
+      check(count===1);
+      const step=u(tag(end).byteOffset), names=tag(end);
+      check(step>0 && names.length%step===0 && names.length/step<4096);
+      v=Object.create(null);
+      for(let j=0;j<names.length;j+=step)v[str(names.subarray(j,j+step))]=load(end,level+1);
+    } else if(count) {
+      const bytes=tag(end);
+      if(type===6) {
+        check(bytes.length===8*count);
+        v=new Float64Array(buffer,bytes.byteOffset,count);
+      } else v=bytes;
+    }
+    pos=end;
+    if(!level)result[key]=v;
+    return v;
+  }
+  while(pos<buffer.byteLength)load(buffer.byteLength,0);
+  return result;
+}
+const atlasSidecars=['saa_export_info.txt','saacr_raw2data_processing.log','arrayadjustmentssaa.mat',
+  'multi_saa_allcart.mat','multi_saa_allcart_no_adjustments.mat'];
+async function atlasEvidence(p,name,files) {
+  const serial=saaSerialOf(name);
+  if(!serial || !atlasProfile(p))return 'unknown';
+  try {
+    const refs=atlasSidecars.map(n=>files.filter(f=>f.name.toLowerCase()===n));
+    if(refs.some(a=>a.length!==1||a[0].size>128*1024*1024))return 'unknown';
+    const [a,b,c,d,e]=refs.map(r=>r[0]), info=await a.text(), log=await b.text();
+    const flags=atlasMat(await c.arrayBuffer()).corrections;
+    if(!info.split(/\r?\n/).some(l=>l.trim()==='SAA Sernums: '+serial) ||
+       !/Reference = FAR: 1\b/.test(info) || !/Vertical: 1\b/.test(info) ||
+       !/Azimuth Offset: 0\r?$/m.test(info) || !info.includes('_XYZ_metr_X1Y1Z1_') ||
+       !/Cyclical Installation SET:\s*True/i.test(info) || flags.cyclical_enabled[0]!==1 ||
+       flags.cyclical_set[0]!==1 || !/Applying cyclical adjustment/i.test(log))return 'unknown';
+    async function match(f) {
+      const m=atlasMat(await f.arrayBuffer()).ArrayCartesian[0].cart_data, n=p.datasets.length;
+      if(m.ms.length!==n || !['x','y','z'].every(k=>m[k].length===n*p.npoints))return false;
+      return p.datasets.every((r,i)=>m.ms[i]===Date.parse(r.stamp.replace(' ','T')+'Z')-Date.UTC(1980,0,1) &&
+        ['x','y','z'].every(k=>r[k]?.length===p.npoints && r[k].every((v,j)=>
+          Math.abs(v-m[k][i+j*n]/(k==='z'?1000:1))<=0.000005001)));
+    }
+    const adjusted=await match(d), original=await match(e);
+    return adjusted===original?'unknown':adjusted?'cyclical':'unadjusted';
+  } catch { return 'unknown'; }
+}
+
+function atlas500(h) {
+  return h?.nativeAtlas500===true;
+}
+function atlasTime(s) {
+  const t=s.atlas?.stamp || (s.head.at(-2)||'').trim().match(/^OT3(?: GT500| top| base)? (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)$/)?.[1];
+  if (!t || !/^\d{4}-\d\d-\d\d \d\d:\d\d:[0-5]\d$/.test(t)) return '';
+  return t.slice(5,7)+t.slice(8,10)+t.slice(0,4)===s.head[0].trim() &&
+    t.slice(11,13)+t.slice(14,16)===s.head[1].trim().padStart(4,'0') ? t : '';
+}
+function atlasFaces(d) {
+  const even = x => { const lo=Math.floor(x); return x-lo===0.5 ? lo+Math.abs(lo%2) : Math.round(x); };
+  function pair(a,b,sign) {
+    const net=even(sign*100*(Math.fround(a)-Math.fround(b)));
+    const back=-even(net/2);
+    return [net+back||0,back||0];
+  }
+  return d.x.slice(1).map((_,i)=>{
+    const j=d.x.length-1-i;
+    return [...pair(d.x[j],d.x[j-1],1), ...pair(d.y[j],d.y[j-1],-1)];
+  });
+}
+function atlasProfile(p) {
+  return p.segMm===500 && p.datasets.every(d=>d.ref===1 && d.seg===500) ? 'GT500' : '';
+}
+function atlasLog(name,p,mode) {
+  const h=newHoleFromSaa(fileStem(name),p.npoints-1,p.segMm,SAA_C_DEFAULT,'Measurand SAA');
+  if (mode==='GT500') {
+    if(!atlasProfile(p)) throw Error('Classic requires a FAR reference and 500 mm segments.');
+    h.header[2]='';
+    h.nativeAtlas500=true;
+    h.header[5]='0.25';
+  }
+  h.atlasMode=mode;
+  return h;
+}
+function sameAtlas(a,b) {
+  return a.ref===b.ref && a.seg===b.seg && ['x','y','z'].every(k=>a[k]?.length===b[k].length && b[k].every((v,i)=>a[k][i]===v));
+}
+function atlasPlan(h,p,name,mode) {
+  const serial=saaSerialOf(name), exact=new Map(), minutes=new Set(), fresh=[], conflicts=[], duplicates=[];
+  if (!['GT500','top','base'].includes(mode) || (mode==='GT500' && !atlasProfile(p))) throw Error('Confirm an import convention for this array.');
+  if (h) {
+    if (!isSaaHole(h) || atlas500(h)!==(mode==='GT500') || (h.atlasMode && h.atlasMode!==mode) ||
+        holeUnits(h)!=='M' || holeN(h)!==p.npoints-1 || Math.abs(holeInterval(h)*1000-p.segMm)>0.001 ||
+        holeConst(h)!==12500) throw Error('Incompatible array, mapping, spacing or sensitivity. Open a separate log.');
+    const ids=new Set(h.surveys.map(s=>/^SAA(\d+)$/i.exec((s.head[5]||'').trim())?.[1]).filter(Boolean));
+    if (/^\d{5,7}$/.test(holeName(h))) ids.add(holeName(h));
+    if (serial && ids.size && (ids.size!==1 || !ids.has(serial))) throw Error('Array serial mismatch.');
+    for (const s of h.surveys) {
+      const t=atlasTime(s);
+      if (t) exact.set(t,s);
+      else minutes.add(s.head[0].trim()+surveyTime(s).padStart(4,'0'));
+    }
+  }
+  p.datasets.forEach((d,i)=>{
+    if(!d.ok)return;
+    const prev=exact.get(d.stamp), st=saaStamp(d);
+    if(prev) {
+      const same=(!prev.atlas || sameAtlas(prev.atlas,d)) &&
+        JSON.stringify(prev.data)===JSON.stringify(atlasRows(d,mode,p.segMm));
+      (same?duplicates:conflicts).push(i);
+    } else if(minutes.has(st.date+st.time)) conflicts.push(i);
+    else fresh.push(i);
+  });
+  fresh.sort((a,b)=>p.datasets[a].stamp.localeCompare(p.datasets[b].stamp));
+  return {fresh,duplicates,conflicts};
+}
+function atlasRows(d,mode,seg) {
+  return mode==='GT500'?atlasFaces(d):saaToReadings(d,12500,seg,mode==='base');
+}
+function applyAtlas(h,p,name,mode,indices) {
+  const plan=atlasPlan(h,p,name,mode), selected=new Set(indices), serial=saaSerialOf(name);
+  const added=[];
+  for(const i of plan.fresh) if(selected.has(i)) {
+    const d=p.datasets[i], st=saaStamp(d);
+    const s=addImported(h,{kind:'atlas',data:atlasRows(d,mode,p.segMm),serial:serial?'SAA'+serial:'',
+      desc:'OT3 '+mode+' '+d.stamp},st.date,st.time,name);
+    s.atlas={...d,mode,source:name,adjustment:p.adjustment||'unknown'};
+    added.push(s);
+  }
+  if(added.length) {
+    h.atlasMode=mode;
+    const conflicts=new Set(plan.conflicts);
+    const pending=p.datasets.flatMap((d,i)=>d.ok&&!conflicts.has(i)?[]:[{...d,ok:false,
+      why:conflicts.has(i)?'conflict with existing survey':d.why,source:name,adjustment:p.adjustment||'unknown'}]);
+    const incoming=new Set(p.datasets.map(d=>d.stamp));
+    h.atlasReview=[...(h.atlasReview||[]).filter(d=>d.source!==name || !incoming.has(d.stamp)),...pending];
+    sortSurveys(h);
+  }
+  return added;
+}
+
 function parseAtlas3(text) {
   if (looksLikeRawSaa(text)) { const e = new Error(SAA_RAW_MSG); e.raw = true; throw e; }
   const recs = [];
@@ -388,8 +558,12 @@ function parseAtlas3(text) {
     const tok = r.split(',').map(s => s.trim());
     const m = /^"(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})"$/.exec(tok[0]);
     const d = { stamp: m ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}:${m[6]}` : tok[0], parts: m ? m.slice(1, 7).map(Number) : null, seg: parseFloat(tok[2]), ok: false, why: '' };
-    const vals = tok.slice(4).filter(s => s !== '').map(Number);
+    d.seg=Number(tok[2]);
+    d.ref= /^(0|1)$/.test(tok[3]) ? Number(tok[3]) : null;
+    if(tok.at(-1)==='') tok.pop();
+    const vals = tok.slice(4).map(s=>s===''?NaN:Number(s));
     if (!m) d.why = 'unreadable time stamp';
+    else if (!Number.isFinite(Date.parse(d.stamp.replace(' ','T')+'Z')) || new Date(d.stamp.replace(' ','T')+'Z').toISOString().slice(0,19).replace('T',' ')!==d.stamp) d.why='invalid calendar date or time';
     else if (vals.length < 6 || vals.length % 3) d.why = 'incomplete coordinates';
     else if (vals.some(v => !isFinite(v))) d.why = 'contains NaN';
     else { d.x = vals.filter((_, i) => i % 3 === 0); d.y = vals.filter((_, i) => i % 3 === 1); d.z = vals.filter((_, i) => i % 3 === 2); d.ok = true; }
@@ -400,7 +574,15 @@ function parseAtlas3(text) {
   const cnt = {}; good.forEach(d => { cnt[d.x.length] = (cnt[d.x.length] || 0) + 1; });
   const npoints = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
   ds.forEach(d => { if (d.ok && d.x.length !== npoints) { d.ok = false; d.why = `${d.x.length} points instead of ${npoints}`; } });
-  { const seen = new Map(); ds.forEach((d, i) => { if (!d.ok) return; if (seen.has(d.stamp)) { d.ok = false; d.why = `same time stamp as dataset ${seen.get(d.stamp) + 1}`; } else seen.set(d.stamp, i); }); }   // repeated datasets (files appended twice)
+  const seen = new Map();
+  for (const d of ds) if (d.ok) {
+    const prior = seen.get(d.stamp);
+    if (!prior) { seen.set(d.stamp,d); continue; }
+    d.ok=false;
+    if (prior.ok && sameAtlas(prior,d)) d.why='duplicate time stamp and coordinates';
+    else { prior.ok=false; prior.why=d.why='conflicting coordinates at the same time stamp'; }
+  }
+  if (!ds.some(d=>d.ok)) throw Error('Conflicting datasets at the same time stamp. Review the source file.');
   let seg = NaN;
   const withSeg = ds.find(d => d.ok && d.seg >= 50 && d.seg <= 5000);
   if (withSeg) seg = withSeg.seg;
@@ -420,10 +602,11 @@ function parseAtlas3(text) {
   };
   for (const d of ds) if (d.ok) {
     const lens = geometry(d), bad = lens.findIndex(v => !Number.isFinite(v) || Math.abs(v-seg) > Math.max(5, seg*0.08));
+    d.violations=lens.flatMap((v,i)=>!Number.isFinite(v)||Math.abs(v-seg)>Math.max(5,seg*0.08)?[{segment:i+1,mm:v}]:[]);
     if (bad >= 0) { d.ok = false; d.why = `segment ${bad+1} has ${lens[bad].toFixed(1)} mm 3D length (expected ${seg} mm)`; }
     else if (Math.abs(d.seg-seg) > 0.01*seg && Number.isFinite(d.seg)) { d.ok = false; d.why = `declared interval ${d.seg} mm differs from ${seg} mm`; }
   }
-  if (!ds.some(d => d.ok)) throw new Error('SAA geometry validation failed: coordinate spacing disagrees with the segment length.');
+  if (!ds.some(d => d.ok) && !ds.some(d=>d.violations?.length)) throw new Error('SAA geometry validation failed: coordinate spacing disagrees with the segment length.');
   return { datasets: ds, npoints, segMm: seg, nOk: ds.filter(d => d.ok).length };
 }
 /* One dataset -> rows [A0, A180, B0, B180], top segment first (the order used in .gtl surveys).
@@ -550,7 +733,7 @@ function averageSurveys(list, label) {
   const head = list[list.length - 1].head.slice(); head[head.length - 1] = label || `Average of ${list.length} sets`;
   return { head, data };
 }
-const sortSurveys = h => { const t = s => { const w = surveyWhen(s); return w ? w.getTime() : Infinity; }; h.surveys = h.surveys.map((s, i) => [s, i]).sort((a, b) => (t(a[0]) - t(b[0])) || a[1] - b[1]).map(x => x[0]); };
+const sortSurveys = h => { const t = s => { if(atlas500(h)&&surveyWhen(s))return dtStamp(s); if(atlas500(h)&&s.head[0].trim()==='000000')return -Infinity; const w = surveyWhen(s); return w ? w.getTime() : Infinity; }; h.surveys = h.surveys.map((s, i) => [s, i]).sort((a, b) => (t(a[0]) - t(b[0])) || a[1] - b[1]).map(x => x[0]); };
 function combineHoles(h, other) {         // File/Combine: add the other file's sets that are not already present
   if (holeN(other) !== holeN(h)) throw new Error(`The other file has ${holeN(other)} readings per set, this one has ${holeN(h)}.`);
   const key = s => s.head[0].trim() + s.head[1].trim() + s.data.map(r => r.join(',')).join(';');
@@ -608,14 +791,14 @@ function zipStore(files) {
   const end = Uint8Array.from([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(cs), ...u32(off), 0, 0]);
   const all = [...parts, ...cen, end]; let tot = 0; for (const a of all) tot += a.length; const out = new Uint8Array(tot); let p = 0; for (const a of all) { out.set(a, p); p += a.length; } return out;
 }
-if (typeof module !== 'undefined') module.exports = { newMetricCsvLog, reviewSensitivity, parseStrat, gdrawLine, surveyTime, normId, fileStem, saaSerialOf, matchField, hasStamp, zipStore, crc32, readGtl, writeGtl, readRpp, readRstCsv, addImported, scaleImport, importSources, holeN, holeConst, holeInterval, holeOffset, holeName, holeSite, holeK, surveyLabel, surveyShort, surveyWhen, bytesToText, textToBytes, parseAtlas3, saaToReadings, saaStamp, newHoleFromSaa, looksLikeAtlas3, looksLikeRawSaa, SAA_C_DEFAULT, parseCorr, corrString, setCorr, hasCorr, parsePattern, patternOf, compressionAt, averageSurveys, sortSurveys, combineHoles, parseTrailer, CORR_FIELD, REMARK1 };
+if (typeof module !== 'undefined') module.exports = { atlasEvidence, atlasSidecars, atlasPlan, atlasFaces, atlasLog, atlasProfile, applyAtlas, atlasTime, atlas500, newMetricCsvLog, reviewSensitivity, parseStrat, gdrawLine, surveyTime, normId, fileStem, saaSerialOf, matchField, hasStamp, zipStore, crc32, readGtl, writeGtl, readRpp, readRstCsv, addImported, scaleImport, importSources, holeN, holeConst, holeInterval, holeOffset, holeName, holeSite, holeK, surveyLabel, surveyShort, surveyWhen, bytesToText, textToBytes, parseAtlas3, saaToReadings, saaStamp, newHoleFromSaa, looksLikeAtlas3, looksLikeRawSaa, SAA_C_DEFAULT, parseCorr, corrString, setCorr, hasCorr, parsePattern, patternOf, compressionAt, averageSurveys, sortSurveys, combineHoles, parseTrailer, CORR_FIELD, REMARK1 };
 
 /* ===================== CALCULATIONS (GTILT conventions) ===================== */
 const newOpt = () => ({ corr: true, cmp: true, spiral: false, delta: 0 });   // delta = skew: rotation of the plot axes (deg) from the A0 groove
 /* GTILT plots reading p (0 = topmost) at its mid-interval, plus a base point (zero displacement) one step below the last reading. */
-const isSaaHole = h => /Imported from Measurand SAA data/i.test(h.header[2] || '');
+const isSaaHole = h => atlas500(h) || /Imported from Measurand SAA data/i.test(h.header[2] || '');
 // Cable marks are measured from the casing. Plot SI readings at wheelbase centres.
-const firstReading = h => Number.isFinite(h.firstDepth) && !isSaaHole(h) ? h.firstDepth : holeInterval(h);
+const firstReading = h => atlas500(h) ? 0.25 : Number.isFinite(h.firstDepth) && !isSaaHole(h) ? h.firstDepth : holeInterval(h);
 function holePts(h) {
   const n = holeN(h), iv = holeInterval(h), start = firstReading(h) - iv/2 - holeOffset(h);
   return Array.from({length:n+1}, (_,i) =>
@@ -1089,6 +1272,8 @@ function summaryCsv(rowsByHole) { return [SUM_HEAD.join(',')].concat(rowsByHole.
 // Tabulate uses start clocks, independent of the computer's DST rules.
 // The noon fallback and legacy colon interpretation are inferred from native tables.
 function dtClock(s) {
+  const stamp=atlasTime(s);
+  if(stamp) return { t:Date.parse(stamp.replace(' ','T')+'Z'), label:stamp.slice(11) };
   const raw = (s.head[1] || '').trim(), colon = /^(\d{1,2}):(\d{1,2}):?$/.exec(raw);
   const n = colon ? +colon[1]*100 + +colon[2] : /^\d{1,4}$/.test(raw) ? +raw : NaN;
   const valid = n < 2400 && n % 100 < 60;
