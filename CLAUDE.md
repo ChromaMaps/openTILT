@@ -1,6 +1,14 @@
 # openTILT handoff and SAAV roadmap
 
-**Checkpoint — 27 December 2026.** P2.7 is on main at [7e12cb7](https://github.com/ChromaMaps/openTILT/commit/7e12cb79031d1996755a2a9e5b1ccb0cbaa6fb69). P3 is planned. Start with **P3.0 and P3.1 together** when integration is requested. No raw conversion work has been approved for this phase.
+**Checkpoint — P3.1A–C preview.** The processed Atlas_3 workflow is implemented for the tested vertical FAR 500 mm configuration. Continue with P3.1D plot and tabulation comparisons. No raw conversion. Physical NEAR and rotated installations, VDV and general engineering acceptance are outstanding.
+
+### Using the preview
+
+- Import a processed DAT. Verify the FAR reference, vertical orientation, zero azimuth offset and 500 mm spacing before accepting Classic. The DAT alone cannot establish orientation. Legacy imports remain separate. Rebuild from the original processed history in a new log to migrate an earlier mapping.
+- For optional adjustment verification, drop one processed DAT with its matching saa_export_info.txt, SAACR_Raw2Data_Processing.Log, ArrayAdjustmentsSaa.mat, multi_saa_allcart.mat and multi_saa_allcart_no_adjustments.mat. The reader supports the tested uncompressed little-endian MAT v5 layout. Missing, ambiguous or unsupported evidence gives unknown status. Review CSV lists individual segment failures. A verified adjustment never overrides geometry holds.
+- Save the .opentilt project for XYZ, timestamps to seconds and held frames. GTL clocks retain minutes. openTILT adds a survey remark to support reopening with seconds when the remark survives. Older records matched only by minute are held for review. For a native GTL confirm 0.25 m shallowest reading and 0.5 m interval in the gTILT Main Header before selecting the array option. No global SI depth reinterpretation.
+- Classic uses base-first points, +X and −Y, C = 12,500, float32 coordinates before subtraction and round-to-even for net counts and the reverse face. Private tests matched all 223,680 individual native faces including review-only frames. Geometry admitted 920 frames and held 245. This verifies stored readings for one reference history. Compare plot depths, baseline, A/B displacement and time tables independently before relying on reports.
+- Run both Node suites below. Synthetic browser checks covered second-resolution imports, repeat imports, project reload and an incremental update.
 
 [Launch the public preview](https://chromamaps.github.io/openTILT/) · [Current capabilities and limitations](README.md)
 
