@@ -133,8 +133,8 @@ if (typeof document !== 'undefined') (function () {
   const tickDefault = h => { const d = datedOnly(h), c = d.filter(s => !incomplete(s)); return c.length ? c : d; };   // surveys ending in zero readings start unticked (they would swamp the plot scale)
   const datedOnly = h => { const d = h.surveys.filter(s => surveyWhen(s)); return d.length ? d : h.surveys; };
   function addLog(h, name, tickAll) {
-    stash(); if (bulkLoad) { logs.push({ hole: h, base: h.surveys[0], checked: new Set(tickAll === false ? [] : thin(tickDefault(h), 40)), dirty: false, fileName: name, view: { scales: viewFromFile(h), depth: null }, ghosts: [], corrSet: null, spiralOn: false, env: null }); return logs[logs.length - 1]; }
-    logs.push({ hole: h, base: h.surveys[0], checked: new Set(tickAll === false ? [] : thin(tickDefault(h), 40)), dirty: false, fileName: name, view: { scales: viewFromFile(h), depth: null }, ghosts: [], corrSet: null, spiralOn: false, env: null });
+    stash(); if (bulkLoad) { logs.push({ hole: h, base: initialSurvey(h), checked: new Set(tickAll === false ? [] : thin(tickDefault(h), 40)), dirty: false, fileName: name, view: { scales: viewFromFile(h), depth: null }, ghosts: [], corrSet: null, spiralOn: false, env: null }); return logs[logs.length - 1]; }
+    logs.push({ hole: h, base: initialSurvey(h), checked: new Set(tickAll === false ? [] : thin(tickDefault(h), 40)), dirty: false, fileName: name, view: { scales: viewFromFile(h), depth: null }, ghosts: [], corrSet: null, spiralOn: false, env: null });
     activate(logs.length - 1); return logs[li];
   }
   async function closeLog(i) {
@@ -400,7 +400,7 @@ if (typeof document !== 'undefined') (function () {
     hole.surveys.forEach((s, i) => {
       const row = document.createElement('div'); row.className = 'row' + (surveyWhen(s) ? '' : ' bad') + (s === corrSet ? ' cur' : '') + (s.excluded ? ' excl' : '');
       const w = surveyWhen(s), q = qaOf(s, i), bgs = (s === base ? '<span class="badge base">BASE</span>' : '') + (s === latestDated ? '<span class="badge latest">LATEST</span>' : '') + (hasCorr(s) ? '<span class="badge corr" title="Corrections stored">CORR</span>' : '') + (s.mark !== undefined ? `<span class="badge" style="background:transparent;color:var(--muted,#888);border:1px solid currentColor" title="GTILT survey mark '${esc(s.mark.trim() || 'blank')}' (instead of '*'). Kept unchanged when the log is saved.">${esc(s.mark.trim() || '–')}</span>` : '') + revBadge(s);
-      row.innerHTML = `<input type="checkbox" id="c${i}" ${checked.has(s) ? 'checked' : ''}><label for="c${i}"><span class="dt">${i + 1}. ${w ? surveyShort(s) + '<span class="t">' + surveyLabel(s).slice(-5) + '</span>' : esc(surveyLabel(s))}</span>${bgs}</label><button title="Review: accept, exclude from analysis, flag, add a note" class="rv">⚑</button>${w ? '' : '<button class="sm fix" title="This survey has no valid date: set it">Fix date</button>'}<button class="bm" title="More: edit date/subheader, hide, delete" aria-label="Survey actions">⋯</button>`;
+      row.innerHTML = `<input type="checkbox" id="c${i}" ${checked.has(s) ? 'checked' : ''}><label for="c${i}"><span class="dt">${i + 1}. ${w ? surveyShort(s) + '<span class="t">' + (atlasTime(s).slice(11)||surveyLabel(s).slice(-5)) + '</span>' : esc(surveyLabel(s))}</span>${bgs}</label><button title="Review: accept, exclude from analysis, flag, add a note" class="rv">⚑</button>${w ? '' : '<button class="sm fix" title="This survey has no valid date: set it">Fix date</button>'}<button class="bm" title="More: edit date/subheader, hide, delete" aria-label="Survey actions">⋯</button>`;
       row.querySelector('input').onchange = e => { e.target.checked ? checked.add(s) : checked.delete(s); if (row.matches(':hover')) { hoverSurvey = checked.has(s) && s !== base && !s.excluded ? s : null; row.classList.toggle('plot-hover', !!hoverSurvey); } render(); };
       const br = row.querySelector('.rv'), bm = row.querySelector('.bm'), fx = row.querySelector('.fix'); br.setAttribute('aria-label', 'Review this survey'); if (fx) fx.onclick = e => { e.stopPropagation(); fixDateDialog(i); };
       br.onclick = e => { e.stopPropagation(); reviewMenu(s, br); };
@@ -735,7 +735,7 @@ if (typeof document !== 'undefined') (function () {
   function readingsDialog(startIdx, modeInit) {
     if (!hole) return;
     let si = startIdx !== undefined ? startIdx : Math.max(0, hole.surveys.indexOf(corrSet || selected().pop() || hole.surveys[hole.surveys.length - 1])), mode = modeInit || 'readings', sel = -1;
-    const undo = [], n = holeN(hole), pts = holePts(hole);
+    const undo = [], n = holeN(hole), pts = holeDepths(hole);
     const cur = () => hole.surveys[si];
     const refSet = () => mode === 'prev' ? hole.surveys[si - 1] : mode === 'orig' ? hole.surveys[0] : null;
     const body = `<div class="quick" id="ed_tools">
@@ -1318,7 +1318,7 @@ if (typeof document !== 'undefined') (function () {
   async function delSurvey(s) {
     if (hole.surveys.length < 2) { notify('A hole needs at least one set.'); return; }
     if (!(await askConfirm('Delete this survey?', 'Delete this survey from the log in memory? Your original file on disk is not changed until you save a copy.', 'Delete', true))) return;
-    hole.surveys = hole.surveys.filter(x => x !== s); checked.delete(s); if (base === s) base = hole.surveys[0]; if (corrSet === s) corrSet = null;
+    hole.surveys = hole.surveys.filter(x => x !== s); checked.delete(s); if (base === s) base = initialSurvey(hole); if (corrSet === s) corrSet = null;
     touch(); drawer();
   }
   function applyRanges() {
@@ -1383,7 +1383,8 @@ if (typeof document !== 'undefined') (function () {
         }
       }else if(mode==='read'){
         add('Survey','Depth m','A0','A180','Σ A','B0','B180','Σ B');
-        for(const s of S)s.data.forEach(([a,b,c,e],i)=>add(name(s),pts[i],a,b,a+b,c,e,c+e));
+        const marks=holeDepths(hole);
+        for(const s of S)s.data.forEach(([a,b,c,e],i)=>add(name(s),marks[i],a,b,a+b,c,e,c+e));
       }else if(mode==='review'){
         add('Survey','Zone m','Raw A','Corrected A','Δ A','Raw B','Corrected B','Δ B','Review');
         const ranges=hole.ranges.length?hole.ranges:[[pts[0],pts.at(-1)]];
@@ -1396,6 +1397,7 @@ if (typeof document !== 'undefined') (function () {
       }else{
         const compare=mode==='compare',ap=!compare&&['ap','pairap'].includes(ptype),ref=compare?S[0]:base;
         if(compare)meta+=' · '+(S.length<2?'Tick at least two surveys':name(ref)+' → '+name(S.at(-1)));
+        if(atlas500(hole))meta+=' · Nominal vertex depth. Increment spans the segment below each point. Base fixed at zero.';
         if(ap)meta+=' · Absolute · No calibration or depth adjustment';
         add('Survey','Depth m',...(ap?['Abs A mm','Abs B mm','Inc A mm','Inc B mm']:['Cum A mm','Cum B mm','Inc A mm','Inc B mm','Resultant mm','Azimuth °']));
         for(const s of (compare?(S.length>1?S.slice(-1):[]):S.filter(s=>ap||s!==ref))){
@@ -1429,7 +1431,7 @@ if (typeof document !== 'undefined') (function () {
           const title=[holeName(hole),holeSite(hole),'Baseline '+surveyLabel(base),'Sensitivity '+holeConst(hole),basis,'Corrections '+(opt.native?'Classic (Cal off)':opt.corr?'on':'off'),'Depth '+(opt.cmp?'on':'off'),'Spiral '+(opt.spiral?'on':'off'),'Rotation '+(opt.delta||0)+'°'].map(v=>esc(String(v))).join(' · ');
           const pages=(o.res?['a','b','res']:['a','b']).map((k,j)=>{
             const z=T.zones,cols=z.map(x=>'<th>'+esc(x.label)+'</th>').join('');
-            return `<section><table><thead><tr><th colspan="${3+2*z.length}" style="text-align:left">INCLINOMETER TIME PLOT COORDINATES &nbsp; ${['Direction A','Direction B','Resultant'][j]}<br>${title}</th></tr><tr><th>Date</th><th>Start</th><th>Days</th><th colspan="${z.length}">Displacement (mm)</th><th colspan="${z.length}">Rate (mm/${o.unit})</th></tr><tr><th colspan="3"></th>${cols}${cols}</tr></thead><tbody>`+T.S.map((s,i)=>'<tr>'+[isoDay(surveyWhen(s)),dtClock(s).label,f(T.days[i],2),...z.map(x=>f(x[k][i],3)),...z.map(x=>fr(x['r'+k][i]))].map(v=>'<td>'+esc(String(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></section>';
+            return `<section><table><thead><tr><th colspan="${3+2*z.length}" style="text-align:left">INCLINOMETER TIME PLOT COORDINATES &nbsp; ${['Direction A','Direction B','Resultant'][j]}<br>${title}</th></tr><tr><th>Date</th><th>Start</th><th>Days</th><th colspan="${z.length}">Displacement (mm)</th><th colspan="${z.length}">Rate (mm/${o.unit})</th></tr><tr><th colspan="3"></th>${cols}${cols}</tr></thead><tbody>`+T.S.map((s,i)=>'<tr>'+[isoDay(surveyWhen(s)),dtClock(s).label,f(T.days[i],isSaaHole(hole)?6:2),...z.map(x=>f(x[k][i],3)),...z.map(x=>fr(x['r'+k][i]))].map(v=>'<td>'+esc(String(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></section>';
           });
           w.document.write('<title>DT tabulation</title><style>@page{size:letter landscape;margin:12mm}section+section{break-before:page}table{border-collapse:collapse;width:100%;font:9pt monospace}th,td{text-align:right;padding:3px}th{border-bottom:1px solid}thead{display:table-header-group}tr{break-inside:avoid}</style>'+pages.join(''));
           w.document.close();w.print();return false;
@@ -1442,14 +1444,14 @@ if (typeof document !== 'undefined') (function () {
     const AL = alarmsActive(), stat = (z, i) => { if (!AL) return ''; const dk = alarmIdx(AL.dt, Math.max(Math.abs(z.a[i]), Math.abs(z.b[i]))), rk = alarmIdx(AL.rate, Math.max(Math.abs(z.ra[i]) || 0, Math.abs(z.rb[i]) || 0)), k = Math.max(dk, rk); return k < 0 ? 'below' : ((AL.dt[k] || AL.rate[k] || {}).label || 'exceeded'); };
     const compute = () => { syncSkew(); const sets = o.all ? hole.surveys : selected(); T = dtTable(hole, base, opt, sets, hole.ranges, o.rate === 'prev' ? 0.001 : +o.rate); };
     const heads = () => { const u = o.unit === 'yr' ? 'mm/yr' : 'mm/day', cols = ['Date', 'Start', 'Days']; T.zones.forEach(z => { cols.push(`${z.label} A (mm)`, `${z.label} B (mm)`); if (o.res) cols.push(`${z.label} Resultant (mm)`); cols.push(`${z.label} A rate (${u})`, `${z.label} B rate (${u})`); if (o.res) cols.push(`${z.label} Resultant rate (${u})`); if (AL) cols.push(`${z.label} vs your levels`); }); return cols; };
-    const bodyRows = () => T.S.map((s, i) => { const w = surveyWhen(s), r = [`${w.getFullYear()}-${String(w.getMonth() + 1).padStart(2, '0')}-${String(w.getDate()).padStart(2, '0')}`, dtClock(s).label, f(T.days[i], 2)]; T.zones.forEach(z => { r.push(f(z.a[i], 3), f(z.b[i], 3)); if (o.res) r.push(f(z.res[i], 3)); r.push(fr(z.ra[i]), fr(z.rb[i])); if (o.res) r.push(fr(z.rr[i])); if (AL) r.push(stat(z, i)); }); return r; });
+    const bodyRows = () => T.S.map((s, i) => { const w = surveyWhen(s), r = [`${w.getFullYear()}-${String(w.getMonth() + 1).padStart(2, '0')}-${String(w.getDate()).padStart(2, '0')}`, dtClock(s).label, f(T.days[i], isSaaHole(hole)?6:2)]; T.zones.forEach(z => { r.push(f(z.a[i], 3), f(z.b[i], 3)); if (o.res) r.push(f(z.res[i], 3)); r.push(fr(z.ra[i]), fr(z.rb[i])); if (o.res) r.push(fr(z.rr[i])); if (AL) r.push(stat(z, i)); }); return r; });
     const toRows = () => [heads()].concat(bodyRows());
     const gtiltOut = () => {      // layout of GTILT's own GTILT.OUT (rates per day, based on the chosen lookback), A then B
       const pad = (s, n) => String(s).padStart(n), out = [];
       ['A', 'B'].forEach((L, c) => {
-        out.push('INCLINOMETER TIME PLOT COORDINATES', o.rate === 'prev' ? 'Rates based on latest increment' : o.rate === '24' ? 'Rates based on 24-hour lookback' : `Rates based on ${(+o.rate) / 24}-day lookback`, `Hole No. ${holeName(hole)}        Direction ${L}`, '', 'Date       Days       ' + 'Displacement'.padEnd(12 + 12 * 3) + 'Rate per day', 'YYYY-MM-DD       Elapsed ' + [1, 2, 3].map(k => 'Zone ' + k).join('    ') + '      ' + [1, 2, 3].map(k => 'Zone ' + k).join('    '), '          ' + '          ' + T.zones.map(z => pad(z.label.replace(' m', ''), 12)).join(''), '');
+        out.push('INCLINOMETER TIME PLOT COORDINATES', o.rate === 'prev' ? 'Rates based on latest increment' : o.rate === '24' ? 'Rates based on 24-hour lookback' : `Rates based on ${(+o.rate) / 24}-day lookback`, `Hole No. ${holeName(hole)}        Direction ${L}`, '', (isSaaHole(hole)?'Date       Start         Days    ':'Date       Days       ') + 'Displacement'.padEnd(12 + 12 * 3) + 'Rate per day', (isSaaHole(hole)?'YYYY-MM-DD hh:mm:ss       Elapsed     ':'YYYY-MM-DD       Elapsed ') + [1, 2, 3].map(k => 'Zone ' + k).join('    ') + '      ' + [1, 2, 3].map(k => 'Zone ' + k).join('    '), (isSaaHole(hole)?' '.repeat(33):' '.repeat(20)) + T.zones.map(z => pad(z.label.replace(' m', ''), 12)).join(''), '');
         const key = c ? 'b' : 'a', rk = c ? 'rb' : 'ra';
-        T.S.forEach((s, i) => { const w = surveyWhen(s), dt = `${w.getFullYear()}-${String(w.getMonth() + 1).padStart(2, '0')}-${String(w.getDate()).padStart(2, '0')}`; let line = dt + pad(f(T.days[i], T.days[i] < 1000 ? 2 : 0), 10) + pad('', 0); for (let k = 0; k < 3; k++) line += pad(T.zones[k] ? f(T.zones[k][key][i], 3) : '0.000', 12); for (let k = 0; k < 3; k++) line += pad(T.zones[k] && isFinite(T.zones[k][rk][i]) ? (T.zones[k][rk][i]).toFixed(4).replace(/^(-?)0\./, '$1.') : '.0000', 12); out.push(line); });
+        T.S.forEach((s, i) => { const w = surveyWhen(s), dt = `${w.getFullYear()}-${String(w.getMonth() + 1).padStart(2, '0')}-${String(w.getDate()).padStart(2, '0')}`; let line = (isSaaHole(hole)?dt+' '+dtClock(s).label+pad(f(T.days[i],6),14):dt + pad(f(T.days[i], T.days[i] < 1000 ? 2 : 0), 10)) + pad('', 0); for (let k = 0; k < 3; k++) line += pad(T.zones[k] ? f(T.zones[k][key][i], 3) : '0.000', 12); for (let k = 0; k < 3; k++) line += pad(T.zones[k] && isFinite(T.zones[k][rk][i]) ? (T.zones[k][rk][i]).toFixed(4).replace(/^(-?)0\./, '$1.') : '.0000', 12); out.push(line); });
         out.push('', '');
       });
       return out.join('\r\n');
@@ -2107,7 +2109,7 @@ if (typeof document !== 'undefined') (function () {
           let L = tgt(it), made = false;
           if (it.t === 'new' && it.kind === 'csv') L = logs.slice(nBefore).find(log => holeName(log.hole) === it.csvName);
           if(it.t==='new' && it.kind==='saa') L=logs.slice(nBefore).find(log=>log.fileName===fileStem(it.name)+'.gtl');
-          if (it.t === 'new' && !L) { const h = it.kind === 'csv' ? newMetricCsvLog(it.imp,it.csvName) : atlasLog(it.name,it.Pp,it.mode); logs.push({ hole: h, base: h.surveys[0], checked: new Set(), dirty: true, fileName: (it.csvName || fileStem(it.name)) + '.gtl', view: { scales: viewFromFile(h), depth: null }, ghosts: [], corrSet: null, spiralOn: false, env: null }); L = logs[logs.length - 1]; it.t = String(logs.length - 1); made = true; }
+          if (it.t === 'new' && !L) { const h = it.kind === 'csv' ? newMetricCsvLog(it.imp,it.csvName) : atlasLog(it.name,it.Pp,it.mode); logs.push({ hole: h, base: initialSurvey(h), checked: new Set(), dirty: true, fileName: (it.csvName || fileStem(it.name)) + '.gtl', view: { scales: viewFromFile(h), depth: null }, ghosts: [], corrSet: null, spiralOn: false, env: null }); L = logs[logs.length - 1]; it.t = String(logs.length - 1); made = true; }
           if (it.t === 'new' && L) { made = true; it.t = String(logs.indexOf(L)); }
           if (!made && !before.has(L)) before.set(L, { hole: cl(L.hole), base: L.hole.surveys.indexOf(L.base), checked: L.hole.surveys.map((x, i) => (L.checked.has(x) ? i : -1)).filter(i => i >= 0), dirty: L.dirty });
           const added = [];
@@ -2194,6 +2196,7 @@ if (typeof document !== 'undefined') (function () {
     if(!isSaaHole(h)&&holeUnits(h)==='M'&&holeConst(h)===12500&&holeInterval(h)===0.25){
       h.nativeAtlas500=await askConfirm('Confirm native ShapeArray geometry',
         f.name+' has a 0.25 m header value. Confirm only if gTILT shows a 500 mm ShapeArray with first reading at 0.25 m. Cancel keeps the existing SI interpretation.','Use 500 mm array');
+      if(h.nativeAtlas500 && initialSurvey(h)!==h.surveys[0])h.warnings.push('Undated zero placeholder retained. The first dated survey is the baseline.');
       if(h.nativeAtlas500)h.warnings.push('Confirmed native 500 mm profile. Save a project to remember the spacing.');
     }
     addLog(h,f.name);if(!quiet)banner(h.warnings);return h;
