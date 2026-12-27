@@ -279,7 +279,7 @@ if (typeof document !== 'undefined') (function () {
     if (opt.corr || opt.cmp) sel.forEach(s => { const c = parseCorr(s); if (opt.corr && (Math.abs(c.ROTA) > 1e-12 || Math.abs(c.ROTB) > 1e-12)) rot++; if (opt.cmp && c.cmp) cmp++; if (opt.corr && (Math.abs(c.CALA) > 1e-12 || Math.abs(c.CALB) > 1e-12)) cal++; if (opt.corr && (Math.abs(c.ZA) > 1e-12 || Math.abs(c.ZB) > 1e-12)) zz++; });
     if (rot) red.push(`${rot} plotted survey(s) use rotation corrections (ROTA/ROTB); check combined corrections against the field record`);
     if (cmp) red.push(`${cmp} plotted survey(s) use casing-compression (CMP); not verified against GTILT`);
-    if (opt.spiral) red.push('Casing spiral correction is on (openTILT only; not stored in the .gtl)');
+    if (opt.spiral) red.push('Casing spiral correction is on. Verify the switch when reopening the GTL.');
     if (cal) yel.push(`${cal} plotted survey(s) use calibration. gTILT Plus 3.72 coordinate exports differed in testing`);
     if (zz) yel.push(`${zz} plotted survey(s) use ZA/ZB bias corrections (stored-field location is an assumption)`);
     if (/SAA/i.test(hole.header[2] || '')) yel.push('SAA-derived data: x/y axis mapping must be checked against site orientation; depth is nominal along-array length');
@@ -677,7 +677,7 @@ if (typeof document !== 'undefined') (function () {
       <div style="margin:4px 0"><button class="sm" id="cpatall">Apply pattern to all ticked surveys</button></div>
       <hr><b>Casing spiral</b>
       <div style="margin:4px 0"><button class="sm" id="cspiral">Spiral data…</button> <label><input type="checkbox" id="cspon" ${spiralOn ? 'checked' : ''}> apply spiral correction</label></div>
-      <div class="hint">Spiral is applied in the program only; its storage format in .gtl files is not known, so it is not written to the file.</div>
+      <div class="hint">GTL copies store spiral angles. Check the apply switch separately in each program.</div>
       <hr><div class="hint">Current text in the file (subheader line ${CORR_FIELD.idx + 1}): <code>${esc(corrString(c)) || '(none)'}</code></div>`;
     D.innerHTML = h;
     D.querySelector('#cset').onchange = e => { corrSet = hole.surveys[+e.target.value]; ghosts = []; renderList(); drawer(); };
@@ -1132,7 +1132,7 @@ if (typeof document !== 'undefined') (function () {
     wn.push(`A/B orientation is assumed: B is 90° clockwise from A. Azimuth of A: ${holeExtra().az0 || 0}°${holeExtra().skew !== '' ? ', plot axis A ' + holeExtra().skew + '°' : ''}${(holeExtra().az0 || 0) === 0 && holeExtra().skew === '' ? ' (not set: directions are relative to A)' : ''}`);
     wn.push(`Corrections are stored in subheader line ${CORR_FIELD.idx + 1} (the Corrections field of GTILT's subheader form); how GTILT reads several entries on one line has not been checked in GTILT itself`);
     wn.push('Rotation signs tested against gTILT Plus 3.72. Depth rounding and calibration can differ from exported coordinates.');
-    wn.push('Casing spiral correction works in openTILT only; its storage format in .gtl is unknown, so it is not written to the file');
+    wn.push('GTL copies retain spiral angles. Confirm the spiral switch separately in each program.');
     if (/SAA/i.test(h.header[2] || '')) { ok.push(`SAA conversion constant ${holeConst(h)} (GTILT convention: 12500 units for 30°)`); wn.push('SAA: x→A, y→B and "first point is the base" are assumptions from the Measurand note'); }
     wn.push('Candidate movement zones, QA/QC flags, rate-change and change-point results are screening heuristics, not engineering conclusions');
     wn.push('Geology, events, orientation and plot settings live in this browser (and in saved .opentilt projects), not in the .gtl');
@@ -1656,6 +1656,12 @@ if (typeof document !== 'undefined') (function () {
   const PDF_BUILTIN = { 'Standard report: A profile, A DT, B profile, B DT': ['cd:0', 'dt:0', 'cd:1', 'dt:1'], 'Profiles only (A and B)': ['cd:0', 'cd:1'], 'Profiles + absolute position': ['cd:0', 'ap:0', 'cd:1', 'ap:1'], 'Everything (A, B, resultant, plan view)': ['cd:0', 'ap:0', 'dt:0', 'sst:0', 'rate:0', 'cd:1', 'ap:1', 'dt:1', 'sst:1', 'rate:1', 'res:2', 'xy:2'] };
   const pdfPresetAll = () => ({ ...PDF_BUILTIN, ...(prefs.pdfPresets || {}) });
   function orderFromPicks(picks) { const set = new Set(picks), out = []; for (const dd of [0, 1]) for (const k of PDF_ORDER) if (set.has(k + ':' + dd)) out.push([k, dd]); for (const k of PDF_ORDER) if (set.has(k + ':2')) out.push([k, 0]); return out; }
+  function countSelect(imp) {
+    const options=imp.kind==='rpp'
+      ? '<option value="compensate">×2 · gTILT Yes</option><option value="unchanged">×1 · no compensation</option><option value="historical">×4 · historical only</option>'
+      : '<option value="native">10,000 counts/m · observed gTILT</option><option value="metric">100,000 counts/m · metric formula</option>';
+    return '<select data-count hidden aria-label="Import count scale" style="max-width:250px"><option value="">Verify scale or skip</option>'+options+'</select>';
+  }
   function siDialog(review) {
     if (!hole || !base || isSaaHole(hole) || holeUnits(hole)!=='M') return notify('Open a metric SI log with a baseline.');
     syncSkew();
@@ -1851,19 +1857,31 @@ if (typeof document !== 'undefined') (function () {
       const extra = it.n - holeN(h);
       if (extra < 0 || extra > 4 || (extra && it.kind === 'rpp')) return [`${it.n} readings, hole needs ${holeN(h)}`, 'bad', false];
       if (hasStamp(h, date, time)) return ['Already in the log (skipped)', 'warn', false];
-      if (reviewSensitivity(h)) return ['Review GTL sensitivity 25,000. Existing scale retained.' + (extra ? ' Extra bottom readings: '+extra : '') + how, 'warn', true];
+      if (reviewSensitivity(h)) {
+        if (holeInterval(h)!==0.5 || (it.kind==='rpp' && it.imp.instrumentConstant!==25000))
+          return ['Unsupported sensitivity combination. Verify spacing and instrument constant.', 'bad', false];
+        if (!it.imp.countMode) return ['25,000 sensitivity. Check probe and stored counts. Choose a scale to include this survey.', 'warn', false];
+        return ['25,000 sensitivity. Check scale against a known survey.' + (extra ? ' Extra bottom readings: '+extra : '') + how, 'warn', true];
+      }
       if (extra) return [`New reading · bottom ${extra} extra reading${extra > 1 ? 's' : ''} left out (hole has ${holeN(h)}, as GTILT does)` + how, 'warn', true];
       return ['New reading' + how, 'ok', true];
     };
     const optsHtml = it => `<option value="skip">(skip)</option>` + (it.kind === 'saa' ? '<option value="new">＋ New hole from this file</option>' : '') + logs.map((L, i) => `<option value="${i}">${esc(holeName(L.hole))}</option>`).join('');
-    const rowHtml = (it, k) => `<tr data-k="${k}"><td>${esc(it.name)}</td><td>${it.kind.toUpperCase()}${it.holeId ? ' · ' + esc(it.holeId) : ''}</td><td><select data-sel>${optsHtml(it)}</select></td><td>${it.kind === 'saa' ? `<span class="hint">${it.Pp.nOk} datasets</span>` : `<input class="dt" data-dt value="${esc(it.dt)}">`}</td><td data-st></td></tr>`;
+    const rowHtml = (it, k) => `<tr data-k="${k}"><td>${esc(it.name)}</td><td>${it.kind.toUpperCase()}${it.holeId ? ' · ' + esc(it.holeId) : ''}</td><td><select data-sel>${optsHtml(it)}</select>${it.imp ? countSelect(it.imp) : ''}</td><td>${it.kind === 'saa' ? `<span class="hint">${it.Pp.nOk} datasets</span>` : `<input class="dt" data-dt value="${esc(it.dt)}">`}</td><td data-st></td></tr>`;
     const hasSaa = items.some(i => i.kind === 'saa');
     const d = dialog('Update logs from field files', `<div class="info">${items.length} file(s) read, ${logs.length} log(s) open. Each file was matched to a borehole by the hole ID inside it, its file name, an SAA serial number, or a mapping you confirmed earlier. Check the table, fix anything wrong, then press Apply. Your original files are not changed; updated logs are saved afterwards.</div>
       ${hasSaa ? `<div class="quick" style="margin:6px 0">SAA files with many datasets: <select id="ik_mode" data-def="${saaMode}"><option value="all">import every new dataset</option><option value="day">one per day</option><option value="latest">latest only</option></select></div>` : ''}
       <table class="sumtbl intk"><tr><th>File</th><th>Type · ID in file</th><th>Borehole</th><th>Date / time</th><th>Status</th></tr>${items.map(rowHtml).join('')}</table>`,
       [{ label: 'Apply', primary: true, onclick: dlg => { apply(dlg); return false; } }, { label: 'Cancel' }], { wide: true });
-    const refresh = () => { d.qa('tr[data-k]').forEach(tr => { const it = items[+tr.dataset.k], [txt, cls, ok] = status(it); it.ok = ok; tr.querySelector('[data-sel]').value = it.t; const c = tr.querySelector('[data-st]'); c.textContent = txt; c.className = 'st-' + cls; }); const n = items.filter(i => i.ok).length; d.say(`${n} of ${items.length} file(s) will be applied.`); };
-    d.qa('tr[data-k]').forEach(tr => { const it = items[+tr.dataset.k]; tr.querySelector('[data-sel]').onchange = e => { it.t = e.target.value; it.auto = false; refresh(); }; const di = tr.querySelector('[data-dt]'); if (di) di.oninput = e => { it.dt = e.target.value; refresh(); }; });
+    const refresh = () => { d.qa('tr[data-k]').forEach(tr => { const it = items[+tr.dataset.k], [txt, cls, ok] = status(it); it.ok = ok; tr.querySelector('[data-sel]').value = it.t;
+      const choice=tr.querySelector('[data-count]');
+      if(choice) {
+        choice.hidden=!(tgt(it) && reviewSensitivity(tgt(it).hole));
+        choice.value=it.imp.countMode||'';
+        choice.onchange=()=>{it.imp.countMode=choice.value;refresh();};
+      }
+      const c = tr.querySelector('[data-st]'); c.textContent = txt; c.className = 'st-' + cls; }); const n = items.filter(i => i.ok).length; d.say(`${n} of ${items.length} file(s) will be applied.`); };
+    d.qa('tr[data-k]').forEach(tr => { const it = items[+tr.dataset.k]; tr.querySelector('[data-sel]').onchange = e => { it.t = e.target.value; it.auto = false; if(it.imp) delete it.imp.countMode; refresh(); }; const di = tr.querySelector('[data-dt]'); if (di) di.oninput = e => { it.dt = e.target.value; refresh(); }; });
     const mm = d.q('#ik_mode'); if (mm) mm.value = saaMode; if (mm) mm.onchange = () => { saaMode = mm.value; refresh(); };
     refresh();
     function apply(dlg) {
@@ -1935,6 +1953,14 @@ if (typeof document !== 'undefined') (function () {
         if (lower.endsWith('.dat') || lower.endsWith('.txt')) throw new Error('Not a recognised SAA file. openTILT reads Measurand Atlas_3 .dat files.');
         const imp = lower.endsWith('.rpp') ? readRpp(text) : readRstCsv(text);
         if (!hole) { notes.push(`${f.name} is an RST field file${imp.holeId ? ` for hole ${imp.holeId}` : ''}. Open that hole's .gtl log first, then add the file with Open / Update. (SAA .dat files can be imported without a log.)`); continue; }
+        if (reviewSensitivity(hole)) {
+          imp.countMode=await new Promise(resolve=>{
+            const choice=dialog('Review sensitivity 25,000','<p>'+esc(f.name)+' · Verify the probe and historical counts before selecting a scale. Existing readings are unchanged.</p>'+countSelect(imp),
+              [{label:'Skip'}, {label:'Continue',primary:true,onclick:d=>{const mode=d.q('[data-count]').value;if(!mode){d.say('Select a scale or skip.');return false;}resolve(mode);}}],{onclose:()=>resolve('')});
+            choice.q('[data-count]').hidden=false;
+          });
+          if(!imp.countMode) continue;
+        }
         const ans = await askText('Survey date and time', `${esc(f.name)}: survey date and time as MMDDYYYY HHMM (taken from the file; correct it if it is not the field date).`, `${imp.date} ${imp.time}`.trim(), 'Import', true);
         if (ans === null) continue;
         const p = ans.trim().split(/\s+/), date = p[0] || '', time = p[1] || '0000';
