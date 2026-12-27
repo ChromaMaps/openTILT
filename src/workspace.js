@@ -110,10 +110,10 @@ if (typeof document !== 'undefined') (function () {
      markers: a line and its note. Items openTILT wrote earlier (remembered per hole) are replaced, GTILT's own drawings kept. */
   function geoDrawItems(h) {
     const ex = prefs.holes[holeName(h)] || {}, st = ex.strat || {}, el = hdrElev(h), y = d => +(el !== '' && isFinite(+el) ? +el - d : -d).toFixed(3);
-    const v0 = valueLineIdx(h).map(i => parseFloat(h.trailer[i])), F = (h.fileScales && h.fileScales.cd && Math.max(h.fileScales.cd[0], h.fileScales.cd[1])) || (v0[0] > 0 ? v0[0] : 50), items = [], ln = d => items.push({ x1: -F, y1: y(d), x2: F, y2: y(d), a: 0, b: 0, text: '' });
+    const items = [], ln = d => items.push({ x1: 0, y1: y(d), x2: 100, y2: y(d), a: 0, b: 0, text: '' });
     const L = (st.layers || []).filter(l => isFinite(+l.top) && isFinite(+l.bot)).sort((a, b) => a.top - b.top), done = new Set();
-    for (const l of L) { if (!done.has(+l.top)) { ln(+l.top); done.add(+l.top); } if (l.name) items.push({ x1: +(-0.95 * F).toFixed(3), y1: y((+l.top + +l.bot) / 2), x2: 0, y2: 0, a: 0, b: 0, text: l.name }); if (!done.has(+l.bot)) { ln(+l.bot); done.add(+l.bot); } }
-    for (const m of st.marks || []) if (isFinite(+m.depth)) { items.push({ x1: -F, y1: y(+m.depth), x2: F, y2: y(+m.depth), a: 0, b: 0, text: '' }); if (m.text) items.push({ x1: +(0.2 * F).toFixed(3), y1: y(+m.depth), x2: 0, y2: 0, a: 0, b: 0, text: m.text }); }
+    for (const l of L) { if (!done.has(+l.top)) { ln(+l.top); done.add(+l.top); } if (l.name) items.push({ x1: 3, y1: y((+l.top + +l.bot) / 2), x2: 0, y2: 0, a: 0, b: 0, text: l.name }); if (!done.has(+l.bot)) { ln(+l.bot); done.add(+l.bot); } }
+    for (const m of st.marks || []) if (isFinite(+m.depth)) { items.push({ x1: 0, y1: y(+m.depth), x2: 100, y2: y(+m.depth), a: 0, b: 0, text: '' }); if (m.text) items.push({ x1: 65, y1: y(+m.depth), x2: 0, y2: 0, a: 0, b: 0, text: m.text }); }
     return items.map(d => ({ ...d, text: String(d.text).replace(/[\r\n]+/g, ' ') }));
   }
   function stratForSave(h) {
@@ -237,12 +237,12 @@ if (typeof document !== 'undefined') (function () {
     $('dirSeg').style.display = ptype.startsWith('pair') || ptype==='rdt' || ptype === 'res' || ptype === 'xy' ? 'none' : '';
     $('timeMonoWrap').style.display = isTime() ? 'inline-flex' : 'none'; $('timeMono').checked = !!prefs.timeMono;
       $('rateSel').style.display = ptype === 'rate' ? '' : 'none'; $('rateSel').value = prefs.rateDays || '1';
-    const rawMode = !(opt.corr || opt.cmp); $('procSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.p === 'raw') === (!opt.corr && !opt.cmp) && (b.dataset.p === 'corr') === (opt.corr && opt.cmp)));
+    const rawMode = !(opt.corr || opt.cmp); $('procSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.p===(opt.native?'native':rawMode?'raw':opt.corr&&opt.cmp?'corr':'custom')));
     const nc = hole ? selected().filter(hasCorr).length : 0; $('corrBadge').textContent = `${nc} stored`; $('corrBadge').style.display = hole ? '' : 'none';
     /* processing context: what the plot is based on (V25) */
     const pn = $('procNote'); pn.style.display = hole ? '' : 'none'; pn.className = 'procnote' + (rawMode ? ' raw' : '');
-    if (hole) { const ex = holeExtra(), sk = ex.skew !== '' && ex.skew !== undefined && ex.skew !== null, pv = rawMode ? 'Raw view' : opt.corr && opt.cmp ? 'Corrected view' : 'Custom processing', d3 = v => String(Math.round(+v) % 360).padStart(3, '0') + '°';
-      const pTip = ['ap','pairap'].includes(ptype) ? 'Absolute position excludes calibration and depth adjustment. Stored marks indicate available corrections.' : rawMode ? 'Raw view: stored corrections are temporarily ignored (they are not deleted). Click to switch to the Corrected view.' : opt.corr && opt.cmp ? (nc ? nc + ' plotted survey(s) have stored corrections applied (bias, rotation, calibration, depth). Click to switch to the Raw view.' : 'No plotted survey has stored corrections, so this equals the Raw view. Click to switch to the Raw view.') : 'Custom processing set in the Corrections panel.';
+    if (hole) { const ex = holeExtra(), sk = ex.skew !== '' && ex.skew !== undefined && ex.skew !== null, pv = opt.native?'Classic comparison · Cal and depth off':rawMode ? 'Raw view' : opt.corr && opt.cmp ? 'Corrected view' : 'Custom processing', d3 = v => String(Math.round(+v) % 360).padStart(3, '0') + '°';
+      const pTip = opt.native?'Native comparison uses zero shift and rotation, Classic accumulation and latest-increment timing. Stored calibration and depth corrections are ignored.': ['ap','pairap'].includes(ptype) ? 'Absolute position excludes calibration and depth adjustment. Stored marks indicate available corrections.' : rawMode ? 'Raw view: stored corrections are temporarily ignored (they are not deleted). Click to switch to the Corrected view.' : opt.corr && opt.cmp ? (nc ? nc + ' plotted survey(s) have stored corrections applied (bias, rotation, calibration, depth). Click to switch to the Raw view.' : 'No plotted survey has stored corrections, so this equals the Raw view. Click to switch to the Raw view.') : 'Custom processing set in the Corrections panel.';
       pn.innerHTML = `<a href="#" data-cx="base" title="Change the baseline survey">Baseline: ${base && surveyWhen(base) ? esc(dFmt(surveyWhen(base))) : 'n/a'}</a><span class="sep">|</span><a href="#" data-cx="proc" title="${esc(pTip)}">${ex.rotationMode === 'rst' ? 'RST angles' : ex.rotationMode === 'absolute' ? 'Compass' : 'gTILT Classic'} · ${pv}${!rawMode && nc ? ` (${nc} stored)` : ''}</a><span class="sep">|</span><a href="#" data-cx="az" title="Direction of the A groove. Click to change.">${azIsSet(ex) ? 'A0 azimuth: ' + d3(ex.az0) : 'A0 azimuth not set'}</a>${sk ? `<span class="sep">|</span><a href="#" data-cx="az" title="The A and B axes are rotated to this direction. Click to change.">Plot A: ${d3(ex.skew)}</a>` : ''}${(() => { const st = ex.strat || {}, nl = (st.layers || []).length, nm = (st.marks || []).length; const t = nl || nm ? (prefs.showGeo === false ? 'Geology hidden' : `Geology: ${nl} layer${nl === 1 ? '' : 's'}${nm ? `, ${nm} marker${nm === 1 ? '' : 's'}` : ''}`) : gdrawShown(hole).length ? 'gTILT drawings ('+gdrawShown(hole).length+')' : 'Add geology'; return `<span class="sep">|</span><a href="#" data-cx="geo" title="Geology / stratigraphy layers and markers for this hole. Click to edit.">${t}</a>`; })()}`; }
     document.body.classList.toggle('nolog', !hole);
     if (!hole) { dateNote(); $('sumbar').style.display = 'none'; $('procNote').style.display = 'none'; v.innerHTML = welcomeHtml(); wireWelcome(); status(); return; }
@@ -929,17 +929,17 @@ if (typeof document !== 'undefined') (function () {
   function nativeDrawingDialog(){
     const source=gdrawShown(hole), elev=Number(hdrElev(hole)||0);
     if(hole.stratBad||!source.length)return notify('No readable native items. Add layers in Geology or inspect the original GTL.');
-    const d=dialog('gTILT drawing records',`<p>Depth is measured below the GTL reference (${elev} m). Labels have no second point. Editing a record keeps its original style fields. Use Save copy to export.</p>
-      <div class="scroll"><table class="sumtbl"><tr><th>Type</th><th>X1 mm</th><th>Depth m</th><th>X2 mm</th><th>Depth m</th><th>Text</th></tr>${source.map((item,i)=>{
+    const d=dialog('gTILT drawing records',`<p>X is percent of panel width. L and R select a panel. Direction labels A/B/X/Y use page units from the bottom for Y1. Other depths are measured below the GTL reference (${elev} m). Labels have no second point. Editing a record keeps its original style fields. Use Save copy to export.</p>
+      <div class="scroll"><table class="sumtbl"><tr><th>Type</th><th>X1 %</th><th>Depth / Y1</th><th>X2 %</th><th>Depth m</th><th>Text</th></tr>${source.map((item,i)=>{
         const label=item.x2===0&&item.y2===0&&item.text.trim();
-        return `<tr data-rec="${i}"><td>${label?'Label':'Line'}</td>${[item.x1,+(elev-item.y1).toFixed(3),item.x2,+(elev-item.y2).toFixed(3),item.text].map((v,j)=>`<td><input style="width:${j===4?215:78}px" value="${esc(String(v))}" ${label&&(j===2||j===3)?'disabled':''}></td>`).join('')}</tr>`;
+        return `<tr data-rec="${i}"><td>${label?'Label':'Line'} · ${esc(item.placement||'Both')}</td>${[item.x1,/^[ABXY]$/.test(item.placement)?item.y1:+(elev-item.y1).toFixed(3),item.x2,+(elev-item.y2).toFixed(3),item.text].map((v,j)=>`<td><input style="width:${j===4?215:78}px" value="${esc(String(v))}" ${label&&(j===2||j===3)?'disabled':''}></td>`).join('')}</tr>`;
       }).join('')}</table></div>`,[{label:'Cancel'},{label:'Apply to log',primary:true,onclick:()=>{
         const edits=new Map();
         for(const tr of d.qa('tr[data-rec]')){
           const original=source[+tr.dataset.rec],fields=[...tr.querySelectorAll('input')];
           if(fields.every(el=>el.value===el.defaultValue))continue;
           const nums=fields.slice(0,4).map(el=>el.value.trim()?Number(el.value):NaN);
-          const v=[nums[0],elev-nums[1],nums[2],fields[2].disabled?0:elev-nums[3]],text=fields[4].value;
+          const v=[nums[0],/^[ABXY]$/.test(original.placement)?nums[1]:elev-nums[1],nums[2],fields[2].disabled?0:elev-nums[3]],text=fields[4].value;
           if(v.some(n=>!Number.isFinite(n)||n.toFixed(3).length>10)||/[^\x20-\xff]/.test(text)||(fields[2].disabled&&!text.trim())){d.say('Check coordinates and use a nonempty Latin-1 label.');return false}
           const rec={...original,x1:v[0],y1:v[1],x2:v[2],y2:v[3],text};
           const line=original.raw.split('\n')[0];
@@ -968,7 +968,7 @@ if (typeof document !== 'undefined') (function () {
       <div class="quick" style="margin:10px 0 4px"><b>Markers / notes:</b><button class="sm" id="s_addm">Add marker</button></div>
       <table id="s_m" style="border-collapse:collapse;width:100%"></table>
       <label style="display:block;margin:10px 0 2px"><input type="checkbox" id="s_gtl"> Also save into the .gtl as GTILT drawings, so GTILT shows the geology too</label>
-      <div class="hint" id="s_gtlh">Written when you save the log: a line at each layer boundary and marker across the cumulative plot, plus the layer names and notes as labels. GTILT's own drawings in the file are kept.${hole.stratBad ? ' <b>This file\'s GTILT drawing block could not be read cleanly, so it is kept exactly as it is and the geology is not added to it.</b>' : ''}${(hole.gdraw || []).length ? ` This file already has ${hole.gdraw.length} GTILT drawing item(s); they are shown in purple on the cumulative plots.` : ''}</div>
+      <div class="hint" id="s_gtlh">Written when you save the log: a line at each layer boundary and marker across the cumulative plot, plus the layer names and notes as labels. GTILT's own drawings in the file are kept.${hole.stratBad ? ' <b>This file\'s GTILT drawing block could not be read cleanly, so it is kept exactly as it is and the geology is not added to it.</b>' : ''}${(hole.gdraw || []).length ? ` This file already has ${hole.gdraw.length} GTILT drawing item(s); panel placement and direction labels follow the GTL records.` : ''}</div>
       <details style="margin-top:8px"><summary>Paste a log (one layer per line: top, bottom, name)</summary><textarea id="s_paste" rows="5" style="width:100%" placeholder="0, 2.5, Fill&#10;2.5, 11.4, Clay till&#10;11.4, 20, Shale"></textarea><button class="sm" id="s_pastego">Add these layers</button></details>`,
       [{ label: 'Download…', onclick: () => { download(holeName(hole) + '_geology.json', JSON.stringify(S, null, 1), 'application/json'); return false; } }, { label: 'Load…', onclick: () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json'; i.onchange = async () => { try { const o = JSON.parse(await i.files[0].text()); if (!Array.isArray(o.layers) && !Array.isArray(o.marks)) throw new Error('not a geology file'); ex.strat = o; if(ex.geoToGtl)touch(false); savePrefs(); d.close(); render(); stratDialog(); } catch (x) { notify('Could not read that file: ' + x.message); } }; i.click(); return false; } },
        { label: 'Copy to all open logs', onclick: () => { stash(); for (const L of logs) { const o = (prefs.holes[holeName(L.hole)] = prefs.holes[holeName(L.hole)] || { refElev: '' }); o.strat = JSON.parse(JSON.stringify(S)); o.geoToGtl=!!ex.geoToGtl; if(o.geoToGtl)L.dirty=true; } savePrefs(); d.say(`Copied to ${logs.length} log(s).`); return false; } },
@@ -1356,17 +1356,17 @@ if (typeof document !== 'undefined') (function () {
       mode=d.q('#tab_kind').value;
       const scope=d.q('#tab_sets').value, sets=(scope==='all'?hole.surveys.filter(s=>!s.excluded):selected()).slice().sort((a,b)=>surveyWhen(a)-surveyWhen(b));
       const S=scope==='last'?sets.slice(-1):sets, pts=holePts(hole), name=s=>surveyLabel(s), add=(...row)=>data.push(row);
-      const raw={...opt,corr:false,cmp:false,spiral:false},corrected={...opt,corr:true,cmp:true,spiral:!!spiralOn};
+      const raw={...opt,native:false,corr:false,cmp:false,spiral:false},corrected={...opt,native:false,corr:true,cmp:true,spiral:!!spiralOn};
       data=[];
-      meta=[holeName(hole),choices[mode],`Baseline ${name(base)}`,`Sensitivity ${holeConst(hole)}`,`Corrections ${opt.corr?'on':'off'} · Depth ${opt.cmp?'on':'off'} · Spiral ${opt.spiral?'on':'off'} · Rotation ${opt.delta||0}°`].join('   |   ');
+      meta=[holeName(hole),choices[mode],`Baseline ${name(base)}`,`Sensitivity ${holeConst(hole)}`,`Corrections ${opt.native?'Classic (Cal off)':opt.corr?'on':'off'} · Depth ${opt.cmp?'on':'off'} · Spiral ${opt.spiral?'on':'off'} · Rotation ${opt.delta||0}°`].join('   |   ');
       if(mode==='headers'){
         add('Record','Line','Value');
         hole.header.forEach((v,i)=>add('Main',i+1,v));
         S.forEach(s=>s.head.forEach((v,i)=>add(name(s),i+1,v)));
       }else if(mode==='geo'){
-        add('Record','X1','Y1','X2','Y2','Style 1','Style 2','Text');
-        (stratForSave(hole).out||hole.gdraw||[]).forEach((v,i)=>add(i+1,v.x1,v.y1,v.x2,v.y2,v.a,v.b,v.text));
-        meta+=' · Native coordinates on save, Y is elevation or negative depth';
+        add('Record','X1','Y1','X2','Y2','Placement','Points','Color','Text');
+        (stratForSave(hole).out||hole.gdraw||[]).forEach((v,i)=>add(i+1,v.x1,v.y1,v.x2,v.y2,v.placement||'Both',v.a,v.b,v.text));
+        meta+=' · Native coordinates on save, Y is elevation or negative depth, except for direction labels';
       }else if(mode==='bias'){
         add('Survey','Mean Δ checksum A','Mean Δ checksum B','Est. ZA','Est. ZB','Effect A mm','Effect B mm','Check');
         for(const b of biasTable(hole,base,'base'))if(S.includes(b.s))add(name(b.s),fmt(b.dcsA),fmt(b.dcsB),b.ZA,b.ZB,fmt(b.effA),fmt(b.effB),b.likely?'Review':'');
@@ -1418,14 +1418,14 @@ if (typeof document !== 'undefined') (function () {
       <label>Rate <select id="t_rate"><option value="24">gTILT Classic · 24-hour lookback</option><option value="prev">Latest increment</option><option value="168">7-day lookback</option><option value="720">30-day lookback</option><option value="2160">90-day lookback</option><option value="8760">365-day lookback</option></select></label>
       <label>Rate unit <select id="t_unit"><option value="day">mm/day</option><option value="yr">mm/year</option></select></label>
       <label><input type="checkbox" id="t_res"> Resultant (A and B combined)</label></div>
-      <div class="hint" style="margin:4px 0">Displacement of each depth range relative to its lower bound, measured from the baseline (${esc(surveyLabel(base))}), ${opt.corr || opt.cmp ? 'corrected' : 'raw'} data${opt.delta ? ', axes rotated' : ''}. Days use recorded start times without daylight-saving shifts. Assumed noon and parsed legacy times need review. Match the rate setting on your gTILT export. Classic uses the previous increment at gaps of 24 h or more. For shorter gaps it fits earlier readings to estimate the position 24 h ago. Before 48 h of history, all available prior readings are used, with the first interval as a fallback.</div>
+      <div class="hint" style="margin:4px 0">Displacement of each depth range relative to its lower bound, measured from the baseline (${esc(surveyLabel(base))}), ${opt.corr || opt.cmp ? 'corrected' : 'raw'} data${opt.delta ? ', axes rotated' : ''}. ${opt.native?'Classic comparison ignores calibration and depth adjustment. Latest increment uses native clock precision.':''} Days use recorded start times without daylight-saving shifts. Assumed noon and parsed legacy times need review. Match the rate setting on your gTILT export. Classic uses the previous increment at gaps of 24 h or more. For shorter gaps it fits earlier readings to estimate the position 24 h ago. Before 48 h of history, all available prior readings are used, with the first interval as a fallback.</div>
       <div class="scroll" style="max-height:58vh"><table class="sumtbl" id="t_tbl"></table></div><div class="hint" id="t_msg" style="margin-top:4px"></div>`;
     const d = dialog('Displacement vs time table', body, [{ label: 'Close' },{label:'Other tables',onclick:()=>{d.close();tabulateDialog('review');return false}},
       { label: 'Copy (Excel)', onclick: () => { copyText(toRows().map(r => r.join('\t')).join('\n'), { say: () => d.say('Copied to the clipboard. Paste into Excel or Word.') }); return false; } },
       {label:'Print / PDF',onclick:function printTime(){
           const w=window.open('','_blank');if(!w){d.say('Allow the print window.');return false}
           const basis=d.q('#t_rate').selectedOptions[0].textContent;
-          const title=[holeName(hole),holeSite(hole),'Baseline '+surveyLabel(base),'Sensitivity '+holeConst(hole),basis,'Corrections '+(opt.corr?'on':'off'),'Depth '+(opt.cmp?'on':'off'),'Spiral '+(opt.spiral?'on':'off'),'Rotation '+(opt.delta||0)+'°'].map(v=>esc(String(v))).join(' · ');
+          const title=[holeName(hole),holeSite(hole),'Baseline '+surveyLabel(base),'Sensitivity '+holeConst(hole),basis,'Corrections '+(opt.native?'Classic (Cal off)':opt.corr?'on':'off'),'Depth '+(opt.cmp?'on':'off'),'Spiral '+(opt.spiral?'on':'off'),'Rotation '+(opt.delta||0)+'°'].map(v=>esc(String(v))).join(' · ');
           const pages=(o.res?['a','b','res']:['a','b']).map((k,j)=>{
             const z=T.zones,cols=z.map(x=>'<th>'+esc(x.label)+'</th>').join('');
             return `<section><table><thead><tr><th colspan="${3+2*z.length}" style="text-align:left">INCLINOMETER TIME PLOT COORDINATES &nbsp; ${['Direction A','Direction B','Resultant'][j]}<br>${title}</th></tr><tr><th>Date</th><th>Start</th><th>Days</th><th colspan="${z.length}">Displacement (mm)</th><th colspan="${z.length}">Rate (mm/${o.unit})</th></tr><tr><th colspan="3"></th>${cols}${cols}</tr></thead><tbody>`+T.S.map((s,i)=>'<tr>'+[isoDay(surveyWhen(s)),dtClock(s).label,f(T.days[i],2),...z.map(x=>f(x[k][i],3)),...z.map(x=>fr(x['r'+k][i]))].map(v=>'<td>'+esc(String(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></section>';
@@ -1433,7 +1433,7 @@ if (typeof document !== 'undefined') (function () {
           w.document.write('<title>DT tabulation</title><style>@page{size:letter landscape;margin:12mm}section+section{break-before:page}table{border-collapse:collapse;width:100%;font:9pt monospace}th,td{text-align:right;padding:3px}th{border-bottom:1px solid}thead{display:table-header-group}tr{break-inside:avoid}</style>'+pages.join(''));
           w.document.close();w.print();return false;
         }},
-      { label: 'GTILT-style text (.OUT)', onclick: () => { download(holeName(hole) + '_GTILT.OUT', gtiltOut(), 'text/plain'); return false; } },
+      { label: 'GTILT-style text (.OUT)', onclick: () => { if(T.t.some((x,i)=>i && x<=T.t[i-1])){d.say('Repeated plot times cannot be exported as zero rates. Use CSV to review blank rates.');return false} download(holeName(hole) + '_GTILT.OUT', gtiltOut(), 'text/plain'); return false; } },
       { label: 'Download CSV', primary: true, onclick: () => { download(holeName(hole) + '_DT_table.csv', toRows().map(r => r.map(v => /[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(',')).join('\r\n'), 'text/csv'); return false; } }], { wide: true });
     let T = null;
     const f = (v, n) => (isFinite(v) ? v.toFixed(n) : '');
@@ -1458,7 +1458,7 @@ if (typeof document !== 'undefined') (function () {
       let h1 = '<tr><th rowspan="2">Date</th><th rowspan="2">Start</th><th rowspan="2">Days</th>' + T.zones.map(z => `<th colspan="${per}" style="text-align:center;border-left:2px solid #ccd">Depth ${z.label}</th>`).join('') + '</tr><tr>';
       T.zones.forEach(() => { const u = o.unit === 'yr' ? '/yr' : '/day'; h1 += `<th style="border-left:2px solid #ccd">A mm</th><th>B mm</th>${o.res ? '<th>Res. mm</th>' : ''}<th>A rate${u}</th><th>B rate${u}</th>${o.res ? '<th>Res. rate' + u + '</th>' : ''}${AL ? '<th>vs your levels</th>' : ''}`; }); h1 += '</tr>';
       d.q('#t_tbl').innerHTML = h1 + rows.map(r => '<tr>' + r.map((v, i) => `<td class="n"${i > 2 && (i - 3) % per === 0 ? ' style="border-left:2px solid #ccd"' : ''}>${v}</td>`).join('') + '</tr>').join('');
-      d.q('#t_msg').textContent = `${rows.length} surveys, ${T.zones.length} depth range(s). Change the ranges in Plot settings → Axes / scales.`;
+      d.q('#t_msg').textContent = `${rows.length} surveys, ${T.zones.length} depth range(s). ${T.t.some((x,i)=>i && x<=T.t[i-1])?'Repeated plot times. Review blank rates and start clocks.':'Change the ranges in Plot settings → Axes / scales.'}`;
     };
     d.q('#t_all').onchange = e => { o.all = e.target.value === '1'; draw(); };
     d.q('#t_rate').onchange = e => { o.rate = e.target.value; prefs.rateDays = o.rate === 'prev' ? 'prev' : String(+o.rate / 24); savePrefs(); render(); draw(); };
@@ -2179,7 +2179,7 @@ if (typeof document !== 'undefined') (function () {
   document.addEventListener('keydown', e => { if (e.key === 'Escape') $('axpop').style.display = 'none'; });
   document.body.classList.toggle('printbars', !!prefs.printBars);
   const togglePrintBars = () => { prefs.printBars = !prefs.printBars; document.body.classList.toggle('printbars', prefs.printBars); savePrefs(); toast(prefs.printBars ? 'Notes will be included when printing.' : 'Notes will be left out when printing.'); };
-  $('procSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; const c = b.dataset.p === 'corr'; opt.corr = c; opt.cmp = c; ghosts = []; sumCache = null; render(); if (drawerOpen) drawer(); };
+  $('procSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; opt.native=b.dataset.p==='native'; opt.corr = opt.native || b.dataset.p==='corr'; opt.cmp = b.dataset.p==='corr'; ghosts = []; sumCache = null; render(); if (drawerOpen) drawer(); };
   $('corrBadge').onclick = () => { drawerOpen = true; drawer(); };
   $('timeMono').onchange = e => { prefs.timeMono = e.target.checked; savePrefs0(); render(); };
     $('rateSel').onchange = e => { prefs.rateDays = e.target.value; savePrefs(); render(); };
