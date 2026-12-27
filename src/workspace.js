@@ -277,10 +277,10 @@ if (typeof document !== 'undefined') (function () {
     if (!hole) return null; const sel = selected(), red = [], yel = [], grn = [];
     let rot = 0, cmp = 0, cal = 0, zz = 0;
     if (opt.corr || opt.cmp) sel.forEach(s => { const c = parseCorr(s); if (opt.corr && (Math.abs(c.ROTA) > 1e-12 || Math.abs(c.ROTB) > 1e-12)) rot++; if (opt.cmp && c.cmp) cmp++; if (opt.corr && (Math.abs(c.CALA) > 1e-12 || Math.abs(c.CALB) > 1e-12)) cal++; if (opt.corr && (Math.abs(c.ZA) > 1e-12 || Math.abs(c.ZB) > 1e-12)) zz++; });
-    if (rot) red.push(`${rot} plotted survey(s) use rotation corrections (ROTA/ROTB); sign convention not verified against GTILT`);
+    if (rot) red.push(`${rot} plotted survey(s) use rotation corrections (ROTA/ROTB); check combined corrections against the field record`);
     if (cmp) red.push(`${cmp} plotted survey(s) use casing-compression (CMP); not verified against GTILT`);
     if (opt.spiral) red.push('Casing spiral correction is on (openTILT only; not stored in the .gtl)');
-    if (cal) yel.push(`${cal} plotted survey(s) use calibration (CALA/CALB) corrections`);
+    if (cal) yel.push(`${cal} plotted survey(s) use calibration. gTILT Plus 3.72 coordinate exports differed in testing`);
     if (zz) yel.push(`${zz} plotted survey(s) use ZA/ZB bias corrections (stored-field location is an assumption)`);
     if (/SAA/i.test(hole.header[2] || '')) yel.push('SAA-derived data: x/y axis mapping must be checked against site orientation; depth is nominal along-array length');
     if (reviewSensitivity(hole)) yel.push('GTL sensitivity 25,000. Verify the original count scale against the probe record before changing the header.');
@@ -667,13 +667,13 @@ if (typeof document !== 'undefined') (function () {
       <div style="margin:6px 0"><select id="cset" style="width:100%">${hole.surveys.map((s, i) => `<option value="${i}" ${s === corrSet ? 'selected' : ''}>${i + 1}. ${esc(surveyLabel(s))}${hasCorr(s) ? ' *' : ''}</option>`).join('')}</select></div>
       <div style="display:flex;gap:5px;margin-bottom:6px"><button class="sm" id="cprev">◀ Prev</button><button class="sm" id="cnext">Next ▶</button><label class="hint"><input type="checkbox" id="ckeep" ${keepTraces ? 'checked' : ''}> keep traces</label><button class="sm" id="crefresh">Refresh</button></div>`;
     for (const k of CORR_KEYS) h += `<div class="crow"><b>${CLABEL[k]}</b><input type="text" data-c="${k}" value="${c[k] ? trimNum(c[k]) : '0'}"><div class="steps">${STEPS[k].map(st => `<button class="sm" data-c="${k}" data-st="${st}">${st > 0 ? '+' : ''}${st}</button>`).join('')}</div></div>`;
-    h += `<div class="hint">ZA/ZB: bias shift added to the A0/B0 readings (counts). ROTA/ROTB: accelerometer rotation (radians). Cal_A/Cal_B: probe sensitivity factor of 1+value (also under Analyze → Engineering tools → Probe sensitivity).</div>
+    h += `<div class="hint">ZA/ZB: bias shift added to the A0/B0 readings (counts). ROTA/ROTB: accelerometer rotation (radians). Cal_A/Cal_B inputs are changes from unity. Enter 0.01 here for a GTL multiplier of 1.01. Verify calibrated results separately (also under Analyze → Engineering tools → Probe sensitivity).</div>
       <div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0"><button class="sm" id="cest">Estimate bias shifts</button><button class="sm" id="cclear">Clear this set</button><button class="sm" id="ccopy">Copy to all ticked surveys</button></div>
       <hr><b>Casing compression / depth correction</b>
       <div class="hint">Pattern in Remarks1: reading number, compression (m) pairs, e.g. <code>11,.44,24,.77</code>. Marked with CMP! in Corrections. ${pat && !pats ? '<br><span class="badc">Remarks1 currently holds ordinary text, which will be replaced by the pattern.</span>' : ''}</div>
       <div style="margin:4px 0"><input type="text" id="cpat" style="width:100%" value="${esc(pats ? pat : '')}" placeholder="r1,s1,r2,s2,…"></div>
       <label><input type="checkbox" id="ccmp" ${c.cmpTok==='CMQ!'?'disabled':c.cmp?'checked':''}> depth correction on (toggle; reversible)</label>
-      <div class="hint">Experimental interpolation and strain adjustment. ${c.cmpTok==='CMQ!'?'Legacy CMQ! may already be corrected. No new depth correction applied.':c.cmp&&!depthPlan(corrSet,holeInterval(hole))?'Invalid depth pattern. No depth correction applied.':''}</div>
+      <div class="hint">Interpolates and rounds individual faces. Include 1,0 for a linear ramp from the top. Without it, the first offset applies from row 2. ${c.cmpTok==='CMQ!'?'Legacy CMQ! may already be corrected. No new depth correction applied.':c.cmp&&!depthPlan(corrSet,holeInterval(hole))?'Invalid depth pattern. No depth correction applied.':''}</div>
       <div style="margin:4px 0"><button class="sm" id="cpatall">Apply pattern to all ticked surveys</button></div>
       <hr><b>Casing spiral</b>
       <div style="margin:4px 0"><button class="sm" id="cspiral">Spiral data…</button> <label><input type="checkbox" id="cspon" ${spiralOn ? 'checked' : ''}> apply spiral correction</label></div>
@@ -1131,7 +1131,7 @@ if (typeof document !== 'undefined') (function () {
     (nq === 0 ? ok : wn).push(`Checksum quality: ${h.surveys.length - nq} of ${h.surveys.length} surveys pass; ${nq - nb} to review, ${nb} potentially bad`);
     wn.push(`A/B orientation is assumed: B is 90° clockwise from A. Azimuth of A: ${holeExtra().az0 || 0}°${holeExtra().skew !== '' ? ', plot axis A ' + holeExtra().skew + '°' : ''}${(holeExtra().az0 || 0) === 0 && holeExtra().skew === '' ? ' (not set: directions are relative to A)' : ''}`);
     wn.push(`Corrections are stored in subheader line ${CORR_FIELD.idx + 1} (the Corrections field of GTILT's subheader form); how GTILT reads several entries on one line has not been checked in GTILT itself`);
-    wn.push('Signs of the rotation (ROTA/ROTB) and casing-compression corrections follow the manual wording but are not verified against GTILT output');
+    wn.push('Rotation signs tested against gTILT Plus 3.72. Depth rounding and calibration can differ from exported coordinates.');
     wn.push('Casing spiral correction works in openTILT only; its storage format in .gtl is unknown, so it is not written to the file');
     if (/SAA/i.test(h.header[2] || '')) { ok.push(`SAA conversion constant ${holeConst(h)} (GTILT convention: 12500 units for 30°)`); wn.push('SAA: x→A, y→B and "first point is the base" are assumptions from the Measurand note'); }
     wn.push('Candidate movement zones, QA/QC flags, rate-change and change-point results are screening heuristics, not engineering conclusions');
@@ -1687,7 +1687,7 @@ if (typeof document !== 'undefined') (function () {
     function refresh() {
       const qa=layout.value==='qa';
       pick.hidden=!qa; d.qa('.foot button').find(el=>el.textContent==='Audit CSV').hidden=!qa; pages=[]; csv=''; page=0; d.say('');
-      d.q('#siNote').textContent=(qa?'One survey • Raw checksums, A and B comparisons, then formula audit.':sets.length+' ticked surveys • Two pages per group of up to eight. Auto scales.')+' Uses current correction switches. Depth adjustment is experimental.'+(holeConst(hole)===25000?' Verify sensitivity 25000 against the probe calibration.':'');
+      d.q('#siNote').textContent=(qa?'One survey • Raw checksums, A and B comparisons, then formula audit.':sets.length+' ticked surveys • Two pages per group of up to eight. Auto scales.')+' Uses current switches. Depth rounding and calibration can differ from gTILT exports.'+(holeConst(hole)===25000?' Verify sensitivity 25000 against the probe calibration.':'');
       try {
         if(qa) ({pages,csv}=siReview.audit(hole,hole.surveys[+pick.value],base,opt));
         else pages=siReview.profiles(hole,base,sets,opt,P(),layout.value==='rst');
