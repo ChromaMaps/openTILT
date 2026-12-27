@@ -311,3 +311,32 @@ console.log('Passed Classic clock transition, duplicate time, placement and Exce
   assert.deepEqual(core.atlasFaces({x:[0,0.01,0.04],y:[0,-0.01,0.02]}),[[1,-2,-1,2],[1,0,1,0]])
   console.log('Passed Classic array precision, timestamp, conflict, review, update and GTL checks.')
 }
+
+// Classic SAAV plot and table regression. Times intentionally share a minute.
+{
+  const rows=['"2025-01-02 10:03:01",0,500,1,0,0,0,0,0,0.5,0,0,1,',
+    '"2025-01-02 10:03:10",1,500,1,0,0,0,2,-3,0.5,1,4,1,',
+    '"2025-01-02 10:03:12",2,500,1,0,0,0,2,-3,0.3,1,4,1,']
+  const p=core.parseAtlas3(rows.join('\n')), log=core.atlasLog('array.dat',p,'GT500')
+  const sets=core.applyAtlas(log,p,'array.dat','GT500',[0,1,2])
+  const [start,end]=sets, opt={native:true,corr:true}
+  assert.equal(sets.length,2)
+  assert.deepEqual(core.holePts(log),[0,0.5,1])
+  assert.deepEqual(core.holeDepths(log),[0.25,0.75])
+  assert.deepEqual(core.absolute(log,end,0,opt).cx,[1,2,0])
+  assert.deepEqual(core.absolute(log,end,1,opt).cx,[-4,3,0])
+  assert.deepEqual(core.displacement(log,end,start,0,opt).ix,[-1,2,0])
+  assert.deepEqual(core.displacement(log,end,start,1,opt).ix,[-7,3,0])
+  assert.deepEqual(core.displacement(log,start,end,1,opt).cx,[4,-3,0])
+  const ranges=[[0,1],[0,.5],[.5,1]]
+  const t=core.dtTable(log,start,opt,[end,start],ranges,.001)
+  assert.deepEqual(t.days,[0,9/86400])
+  assert.deepEqual(t.zones.map(z=>[z.a[1],z.b[1]]),[[1,-4],[-1,-7],[2,3]])
+  assert.equal(t.zones[0].ra[1],9600)
+  assert.equal(t.zones[0].rb[1],-38400)
+  const placeholder={...start,head:['000000','']}
+  log.surveys.unshift(placeholder)
+  assert.equal(core.initialSurvey(log),start)
+  assert.equal(core.dtTable(log,start,opt,log.surveys,ranges,.001).S.length,2)
+  console.log('Passed SAAV nominal vertices, centres, A/B profiles, DT zones and second-resolution rates.')
+}
