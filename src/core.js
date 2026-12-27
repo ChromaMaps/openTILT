@@ -1,6 +1,6 @@
 
 const RST_METRIC_INSTRUMENT = 25000;
-const RST_METRIC_SENSITIVITY = RST_METRIC_INSTRUMENT / 2; // units at 30 degrees
+const RST_METRIC_SENSITIVITY = RST_METRIC_INSTRUMENT / 2; // K × sin(30°), applied once
 const SAA_C_DEFAULT = 12500;   // GTILT Plus convention for SAA data: 12500 units for a 30 degree tilt
 const HEAD_LINES = 13;
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -1064,9 +1064,25 @@ const sumRow = (name, S) => {
 const SUM_HEAD = ['Instrument', 'Last reading', 'Baseline', 'Total displacement max (mm)', 'Depth of max (m)', 'Candidate movement zone (m)', 'Movement since previous (mm)', '30-day rate (mm/yr)', '90-day rate (mm/yr)', 'Long-term rate (mm/yr)', 'Direction (deg)', 'Direction', 'QA status'];
 function summaryCsv(rowsByHole) { return [SUM_HEAD.join(',')].concat(rowsByHole.map(r => r.map(v => String(v).includes(',') ? `"${v}"` : v).join(','))).join('\n') + '\n'; }
 /* displacement-time table: every defined depth range, directions A and B (and resultant) side by side, with rates */
+// Tabulate uses start clocks, independent of the computer's DST rules.
+// The noon fallback and legacy colon interpretation are inferred from native tables.
+function dtClock(s) {
+  const raw = (s.head[1] || '').trim(), colon = /^(\d{1,2}):(\d{1,2}):?$/.exec(raw);
+  const n = colon ? +colon[1]*100 + +colon[2] : /^\d{1,4}$/.test(raw) ? +raw : NaN;
+  const valid = n < 2400 && n % 100 < 60;
+  const hh = valid ? Math.floor(n/100) : 12, mm = valid ? n%100 : 0;
+  const d = s.head[0].trim();
+  return { t:Date.UTC(+d.slice(4), +d.slice(0,2)-1, +d.slice(2,4), hh, mm),
+    label:String(hh).padStart(2,'0') + ':' + String(mm).padStart(2,'0') +
+      (!valid ? ' (assumed)' : colon ? ' (parsed)' : '') };
+}
+function dtStamp(s) { return dtClock(s).t; }
+function dtSeries(sets) {
+  return sets.filter(s => surveyWhen(s) && !s.excluded).sort((a,b) => dtStamp(a)-dtStamp(b));
+}
 function dtTable(h, base, opt, sets, ranges, rateHours) {
-  const S = sets.filter(s => surveyWhen(s) && !s.excluded).sort((a, b) => surveyWhen(a) - surveyWhen(b));
-  const t = S.map(s => surveyWhen(s).getTime()), bw = surveyWhen(base), t0 = bw ? bw.getTime() : t[0];
+  const S = dtSeries(sets);
+  const t = S.map(dtStamp), t0 = surveyWhen(base) ? dtStamp(base) : t[0];
   const cx = [0, 1].map(c => S.map(s => displacement(h, s, base, c, opt).cx));
   const zones = ranges.map(r => {
     const a = cx[0].map(c => dtValue(h, c, r[0], r[1])), b = cx[1].map(c => dtValue(h, c, r[0], r[1])), res = a.map((v, i) => Math.hypot(v, b[i])), hr = rateHours || 0.001;
@@ -1202,7 +1218,7 @@ function compareOut(blocks, T) {
       if (!zone || !pairs.length) continue;
       const key = b.dir ? 'b' : 'a', rk = b.dir ? 'rb' : 'ra';
       const rows = pairs.map(([r,i]) => ({date:r.date,g:r.disp[z],j:zone[key][i],
-        gr:r.rate ? r.rate[z] : null, jr:zone[rk][i],days:r.days,jdays:T.days[i]}));
+        dayTolerance:Math.abs(r.days)>=1000 ? .500001 : .005001, gr:r.rate ? r.rate[z] : null, jr:zone[rk][i],days:r.days,jdays:T.days[i]}));
       const rates = rows.filter(x => Number.isFinite(x.gr) && Number.isFinite(x.jr));
       zones.push({z, glabel:b.labels[z] || '', jlabel:zone.label, rows,
         maxDisp:Math.max(...rows.map(x => Math.abs(x.g-x.j))),
