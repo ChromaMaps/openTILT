@@ -223,3 +223,32 @@ assert.equal(clocks.zones[0].ra[1],3)
 assert.equal(clocks.zones[0].rb[1],-1)
 console.log('Passed Tabulate start clocks and signed A/B rates.')
 
+// Synthetic Classic file with a reserved scale column, a blank AP slot and drawing records.
+const geology = core.readGtl(text)
+assert.equal(geology.trailer.indexOf('STRAT=0'),26)
+geology.trailer[4]=' 13'
+geology.trailer[10]=''
+geology.trailer[14]=' .25'
+geology.trailer[17]=' .75'
+geology.trailer.push('preserved suffix')
+geology.stratOut=[
+  {x1:-50,y1:-.5,x2:50,y2:-.5,text:''},
+  {x1:-40,y1:-.3,x2:0,y2:0,text:'Silt'}
+]
+const geoText=core.writeGtl(geology), geoCopy=core.readGtl(geoText)
+assert.equal(geoCopy.trailer.indexOf('STRAT=1'),26)
+assert.equal(geoCopy.gdraw[1].text,'Silt')
+assert.deepEqual(geoCopy.ranges,[[.25,.75]])
+assert.deepEqual(geoCopy.scales.ap,[null,500])
+assert.deepEqual(geoCopy.header,geology.header)
+assert.deepEqual(geoCopy.surveys[0].head,geology.surveys[0].head)
+assert.equal(geoCopy.trailer.at(-1),'preserved suffix')
+assert.equal(core.writeGtl(geoCopy),geoText)
+const classicSet=geoCopy.surveys[0]
+classicSet.head[3]='Cal_A=1.01 Cal_B=.98 CMP!'
+assert.equal(core.absolute(geoCopy,classicSet,0,core.newOpt()).cx[0],3)
+assert.equal(core.absolute(geoCopy,classicSet,1,core.newOpt()).cx[0],-1)
+classicSet.head[3]='ZA=+10. ZB=-10.'
+assert.ok(Math.abs(core.absolute(geoCopy,classicSet,0,core.newOpt()).cx[0]-3.2)<1e-10)
+console.log('Passed Classic absolute profiles, drawing positions, headers and reserved scale fields.')
+
