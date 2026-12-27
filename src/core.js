@@ -113,12 +113,16 @@ function parseStrat(h) {
   /* a block that does not read cleanly is never rewritten (stratBad), so GTILT's own drawings cannot be lost */
   if (h.stratAt + 1 + 2 * n >= h.trailer.length) h.stratBad = true;
   for (let k = 0, i = h.stratAt + 2; k < n && i < h.trailer.length; k++, i += 2) {
-    const v = h.trailer[i].trim().split(/\s+/).map(Number); if (v.length < 4 || v.slice(0, 4).some(isNaN)) { h.gdraw = []; h.stratBad = true; return; }
-    h.gdraw.push({ x1: v[0], y1: v[1], x2: v[2], y2: v[3], a: v[4] || 0, b: v[5] || 0, text: h.trailer[i + 1] || '', raw: h.trailer[i] + '\n' + (h.trailer[i + 1] || '') });
+    const row=h.trailer[i], fixed=[0,10,20,30].map(j=>row.slice(j,j+10).trim());
+    const v = row.length>=40 && fixed.every(x=>x && Number.isFinite(+x)) ?
+      [...fixed.map(Number),Number(row.slice(43,48)),Number(row.slice(48))] : row.trim().split(/\s+/).map(Number);
+    const placement=row.length>=43 ? row.slice(42,43).trim().toUpperCase() : '';
+    if (v.length < 4 || v.slice(0, 4).some(isNaN)) { h.gdraw = []; h.stratBad = true; return; }
+    h.gdraw.push({ placement, x1: v[0], y1: v[1], x2: v[2], y2: v[3], a: v[4] || 0, b: v[5] || 0, text: h.trailer[i + 1] || '', raw: h.trailer[i] + '\n' + (h.trailer[i + 1] || '') });
   }
 }
 const gnum = v => (+v).toFixed(3).padStart(10);
-const gdrawLine = d => `${gnum(d.x1)}${gnum(d.y1)}${gnum(d.x2)}${gnum(d.y2)}${String(d.a | 0).padStart(8)}${String(d.b | 0).padStart(3)}`;
+const gdrawLine = d => `${gnum(d.x1)}${gnum(d.y1)}${gnum(d.x2)}${gnum(d.y2)}  ${d.placement||' '}${String(d.a | 0).padStart(5)}${String(d.b | 0).padStart(3)}`;
 const gdrawKey = d => d.raw || gdrawLine(d) + '\n' + (d.text || '');
 function fmtRow(r) { return r.map(v => v < 0 ? String(v) : ' ' + v).join(' ') + ' '; }
 function fmtNum(x) { let s = String(x); if (s.startsWith('0.')) s = s.slice(1); else if (s.startsWith('-0.')) s = '-' + s.slice(2); return s.startsWith('-') ? s : ' ' + s; }
@@ -631,7 +635,7 @@ function effRows(h, s, opt) {
   opt = opt || newOpt();
   let rows = s.data.map(r => r.slice());
   const c = parseCorr(s);
-  if (opt.cmp && c.cmp) {
+  if (opt.cmp && !opt.native && c.cmp) {
     const plan = depthPlan(s, holeInterval(h));
     if (plan) {
       const n = rows.length, out = [];
@@ -655,10 +659,11 @@ function diffs(h, s, opt) {
   for (let i = 0; i < n; i++) {
     let a = rows[i][0] - rows[i][1], b = rows[i][2] - rows[i][3];
     if (opt.corr) {
-      if (opt.absoluteProfile) c.CALA = c.CALB = 0;
+      if (opt.absoluteProfile || opt.native) c.CALA = c.CALB = 0;
       a *= 1 + c.CALA; b *= 1 + c.CALB;
       // Rotation couples the original differences, before zero shifts.
-      const a2 = a - c.ROTA * (b - c.ZB * (1+c.CALB)), b2 = b + c.ROTB * (a - c.ZA * (1+c.CALA)); a = a2; b = b2;
+      const product = opt.native ? (r,x)=>Math.fround(Math.fround(r)*x) : (r,x)=>r*x;
+      const a2 = a - product(c.ROTA,b - c.ZB * (1+c.CALB)), b2 = b + product(c.ROTB,a - c.ZA * (1+c.CALA)); a = a2; b = b2;
     }
     if (opt.spiral && h.spiral && h.spiral[i]) {
       const t = h.spiral[i] * Math.PI / 180, ct = Math.cos(t), st = Math.sin(t), a2 = a * ct - b * st, b2 = a * st + b * ct; a = a2; b = b2;
@@ -668,7 +673,7 @@ function diffs(h, s, opt) {
   }
   return [dA, dB];
 }
-function cumFromBottom(inc) { const n = inc.length, cum = new Array(n); let run = 0; for (let i = n - 1; i >= 0; i--) { run += inc[i]; cum[i] = run; } return cum; }
+function cumFromBottom(inc, native=false) { const n = inc.length, cum = new Array(n); let run = 0; for (let i = n - 1; i >= 0; i--) { run = native ? Math.fround(run + inc[i]) : run + inc[i]; cum[i] = run; } return cum; }
 /* change since the baseline: inc/cum have n reading values, ix/cx have n+1 plotted points (last = base, zero) */
 function displacement(h, cur, base, col, opt) {
   opt = opt || newOpt();
@@ -679,7 +684,7 @@ function displacement(h, cur, base, col, opt) {
 }
 function absolute(h, s, col, opt) {      // AP: shape of the casing itself
   // Classic Absolute Position uses zero shift and rotation but skips Cal_A/B and CMP.
-  const k = holeK(h), d = diffs(h, s, {...(opt || newOpt()),cmp:false,absoluteProfile:true})[col], inc = d.map(v => v * k), cum = cumFromBottom(inc);
+  const k = holeK(h), d = diffs(h, s, {...(opt || newOpt()),cmp:false,absoluteProfile:true})[col], inc = d.map(v => v * k), cum = cumFromBottom(inc, opt?.native);
   return { inc, cum, ix: inc.concat([0]), cx: cum.concat([0]) };
 }
 function resultant(h, cur, base, opt, az0) {
@@ -714,6 +719,7 @@ function classicRate(times, vals) {
 }
 function lookbackRate(times, vals, minHours) {
   if (minHours == null || +minHours === 24) return classicRate(times, vals);
+  if (+minHours===.001) return times.map((t,i)=>i && t>times[i-1] ? (vals[i]-vals[i-1])/((t-times[i-1])/864e5) : NaN);
   const H = (minHours || 24) * 3600e3, out = new Array(times.length).fill(NaN);
   let j = -1;
   for (let i = 0; i < times.length; i++) {
@@ -1093,12 +1099,19 @@ function dtClock(s) {
       (!valid ? ' (assumed)' : colon ? ' (parsed)' : '') };
 }
 function dtStamp(s) { return dtClock(s).t; }
+// Inferred from gTILT 3.72 latest-increment exports, including the Nov 2024 precision transition.
+// Keep original start clocks intact. Quantize only the Classic time calculation.
+function classicStamp(s) {
+  const epoch=Date.UTC(1980,0,1);
+  return epoch+Math.fround((dtStamp(s)-epoch)/864e5)*864e5;
+}
 function dtSeries(sets) {
   return sets.filter(s => surveyWhen(s) && !s.excluded).sort((a,b) => dtStamp(a)-dtStamp(b));
 }
 function dtTable(h, base, opt, sets, ranges, rateHours) {
   const S = dtSeries(sets);
-  const t = S.map(dtStamp), t0 = surveyWhen(base) ? dtStamp(base) : t[0];
+  const stamp=opt?.native && rateHours===.001 ? classicStamp : dtStamp;
+  const t = S.map(stamp), t0 = surveyWhen(base) ? stamp(base) : t[0];
   const cx = [0, 1].map(c => S.map(s => displacement(h, s, base, c, opt).cx));
   const zones = ranges.map(r => {
     const a = cx[0].map(c => dtValue(h, c, r[0], r[1])), b = cx[1].map(c => dtValue(h, c, r[0], r[1])), res = a.map((v, i) => Math.hypot(v, b[i])), hr = rateHours || 0.001;
@@ -1184,7 +1197,8 @@ function parseGtiltOut(text) {
       const cols = [];
       labels.forEach((m,i) => {
         // Fixed-width reports may leave zone 1 blank while using zone 2.
-        const slot = positions.length ? nearestIdx(positions, m.index) : i;
+        const column=raw.includes('\t') ? raw.slice(0,m.index).split('\t').length-3 : -1;
+        const slot = column>=0 ? column : positions.length ? nearestIdx(positions, m.index) : i;
         cols[slot] = m[0];
       });
       const width = Math.ceil((positions.length || cols.length) / group.length);
