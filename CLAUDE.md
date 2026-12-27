@@ -28,8 +28,7 @@ Keep full-precision Cartesian coordinates, original timestamps, units, reference
 | --- | --- | --- |
 | P3.0 | Use SAASuite as a reference. Record Raw2Data version, export template, units, baseline, reference end, orientation, adjustments and filtering. | Generate gTILT and VDV exports from the same private test history and settings. Retain a settings record and independent Viewer checks. |
 | P3.1 | Validate and extend processed gTILT template import. Reuse the existing parser where appropriate. | Check timestamps, station count, units, X/Y signs, depth alignment and both axes against gTILT. Verify duplicate imports and GTL round trips. |
-| P3.2 | Add a VDV adapter using a confirmed export. | Match equivalent stations and times to P3.1 before rounding. Explain missing or differently referenced fields. Never silently guess units. |
-| P3.2a | Check VDV interoperability with Cambio Earth using a known successful import. | Reconcile the same readings across Raw2Data, openTILT and Cambio before claiming compatibility. See the checks below. |
+| P3.2 | Import the Measurand VDV template directly and offline. | Compare with paired gTILT exports, known synthetic movements and independent calculations. Verify units, axes, depths and timestamps before rounding. Explain differences and flag unknown settings. |
 | P3.3 | Compute incremental, cumulative, absolute, resultant and DT profiles. | Test known displacements, reversed segment order, fixed-end reversal, 90-degree rotation and unequal lengths. Flag unsupported geometry. |
 | P3.4 | Handle long histories, incremental imports and survey selection. | Reimporting identical records adds none. Preserve conflicts, gaps and original timestamps. Test responsiveness on large files. Keep folder monitoring optional. |
 | P3.5 | Add array-specific diagnostics and review. | Check missing or invalid segments, temperature, discontinuities and communication gaps where available. Keep raw observations and review decisions separate. |
@@ -37,15 +36,13 @@ Keep full-precision Cartesian coordinates, original timestamps, units, reference
 | P3.7 | Later feasibility study for direct raw logger .dat conversion without SAASuite. | Establish whether documented calibration, temperature, orientation and geometry inputs are sufficient. Keep experimental output separate from reporting. |
 | P3.8 | Independently validate any new converter. | Use held-out arrays, dates and settings. Compare intermediate and final values to manufacturer output and independent checks. Require reviewed tolerances and record unresolved limits. |
 
-## P3.2a — Cambio Earth VDV comparison
+## VDV validation and optional external checks
 
-**Planned, unverified.** During P3.0, retain a private copy of a Measurand VDV template .dat file already accepted by Cambio and the corresponding import settings and results. Prefer a numeric table over a screenshot. Start with read-only review. Keep account, project and instrument details out of GitHub.
+openTILT must import and process VDV files offline without an external monitoring platform, account, API or proprietary service. Base the implementation on Measurand template exports and independent checks. P3.2 can proceed to P3.3 without an external comparison.
 
-1. Compare the original export with the file supplied to Cambio. Record any renaming, column mapping, unit conversion or other preprocessing. Distinguish processed VDV data from raw logger data.
-2. Match counts, timestamps and time zones, segment order, depth datum, fixed end, axis signs, rotation and units. Check whether plotted values represent positions or changes from a baseline. Record filtering, averaging and any re-zeroing.
-3. Compare signed movement on both axes at the top, middle and bottom for the first, middle and latest common times, then compare the full overlap where available. Check a known movement and gaps or duplicates. Preserve source values and explain differences before applying a tolerance.
-4. Keep shared VDV parsing independent of the destination. Add a selectable mapping only for demonstrated differences, with a synthetic regression test. Recheck the gTILT path. If no differences are found, document the shared settings.
-5. If outbound VDV files are later requested, validate a synthetic openTILT export in an authorized test environment before claiming write compatibility. Reading an existing import does not establish export support. No production uploads or automatic synchronization are part of this review.
+For P3.2, verify record counts, time zones, segment order, depth datum, fixed end, signed axes, rotation, units, baseline and filtering. Compare both axes at the top, middle and bottom for first, middle and latest readings, then check the full overlap. Include missing and duplicate records. Retain original values and investigate unexplained differences.
+
+As an optional read-only test, compare the same VDV file with existing results from a third-party viewer if available. Check preprocessing, averaging and re-zeroing before interpreting any discrepancy. Treat differences as review items. Change shared calculations only when independent evidence supports the change. Keep project details and third-party outputs private. No platform-specific integration, uploads or synchronization are planned.
 
 ## First working session
 
