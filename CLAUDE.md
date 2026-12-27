@@ -1,6 +1,12 @@
 # openTILT handoff and SAAV roadmap
 
-**Checkpoint — P3.1A–C preview.** The processed Atlas_3 workflow is implemented for the tested vertical FAR 500 mm configuration. Continue with P3.1D plot and tabulation comparisons. No raw conversion. Physical NEAR and rotated installations, VDV and general engineering acceptance are outstanding.
+**Checkpoint — P3.1D preview.** Plot and table checks cover processed Atlas_3, vertical FAR, zero azimuth offset and 500 mm segments. Next is P3.2 offline VDV comparison. Physical NEAR, rotation and general engineering acceptance remain open. No raw conversion.
+
+### P3.1D results
+
+- A fresh synthetic gTILT export matched at printed precision for 104 absolute, 78 cumulative and 78 incremental values across A and B. A separate three-zone test with opposite signs and unequal magnitudes matched 24 displacements and 18 defined daily rates. The first rate is undefined in the calculation. Native gTILT prints zero.
+- Checked 920 accepted surveys against GTL counts and processed ShapeArray Viewer Cartesian coordinates by vertex, using two baselines and five zones. All 18,400 signed zone displacements and 18,380 rates passed independent GTL checks. Rates use source wall-clock seconds. Nine intervals previously collapsed under Classic time rounding. SI retains its Classic clock.
+- Maximum differences from unrounded processed coordinates were below 0.079 mm absolute, 0.010 mm incremental and 0.100 mm cumulative and zone displacement. These are observations for this reference only. Nominal vertices and segment centres differ from Viewer elevations. Screen layout and native sub-day time rounding are outside this comparison. The 245 geometry holds remain excluded.
 
 ### Using the preview
 
