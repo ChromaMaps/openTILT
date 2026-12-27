@@ -23,7 +23,7 @@ Use **Report → SI profiles and audit PDF** for ticked surveys. The default gTI
 - Checksums use unmodified readings. Flags screen for review only. The threshold is the larger of three times the existing axis guide and six times the scaled median absolute deviation.
 - Depth correction is experimental. Use up to nine ascending reading-number and compression pairs in metres with CMP!. Include 1,0 to ramp from zero. With no row 1 specified, the first offset applies from the second row to the first knot in the tested 3.72 build. Interpolate each face at the shifted position, hold endpoints and round to whole counts. The strain column is diagnostic only.
 - Legacy CMQ! can indicate previously corrected data. The engine skips additional depth adjustment and the SI review requires original readings. Invalid active patterns block the new reports.
-- Calibration multiplies each biased face difference by one plus its axis adjustment. Enter 0.01 in the correction panel for a 1% increase. GTL writes Cal_A=1.01. Legacy CALA=.01 remains an adjustment. Underscored values below 0.5 in magnitude retain the earlier adjustment interpretation and block new SI reports until checked. Spiral interpolation assumes zero at the first reading and treats subsequent zero entries as gaps. Preserve spiral settings in an openTILT project. GTL export does not write new spiral data.
+- Calibration multiplies each biased face difference by one plus its axis adjustment. Enter 0.01 in the correction panel for a 1% increase. GTL writes Cal_A=1.01. Legacy CALA=.01 remains an adjustment. Underscored values below 0.5 in magnitude retain the earlier adjustment interpretation and block new SI reports until checked. Spiral interpolation assumes zero at the first reading and treats subsequent zero entries as gaps. The tested SPIRAL=1 format stores twelve metadata lines and one cumulative angle per reading. GTL copies retain recognized angles and edits. A newly created block uses the first survey timestamp as a placeholder. Preserve the actual spiral survey record separately. The apply switch is off when opening GTL files. Save a project to retain that switch.
 
 Run `node tests/core.js` and `node tests/review.js` for synthetic regression checks. Vendor output parity remains unverified.
 
@@ -72,7 +72,18 @@ Open one GTL log, select its baseline and processing settings, then use **Search
 
 ### Import changes
 
-For metric RPP imports with 0.5 m spacing, the preview now retains source counts for a 12500 hole constant and uses four times the counts for a 25000 constant. The latter has limited reference coverage. These are storage conventions observed in historical files, independent of the probe sensitivity fields. Verify against a known survey before use. Other conventions remain unverified. Row-count mismatches stop the affected RPP import without padding or trimming. Check previously imported surveys against original data, especially 12500 logs. The update does not rewrite existing projects or logs.
+### Desktop import checks
+
+For 0.5 m metric logs at 12,500 sensitivity, openTILT uses 50,000 counts per metre of CSV displacement and retains RPP counts. The synthetic RPP instrument constant was 25,000. Both imports matched all 80 stored faces in gTILT Plus 3.72.
+
+A destination sensitivity of 25,000 requires an explicit choice. Check the probe record and a known survey before importing. Changing the header rescales historical results.
+
+- RPP with instrument constant 25,000 prompted for ×2 compensation. Choosing Yes matched all 40 counts. Unchanged and historical ×4 remain separate options. Unsupported combinations at this sensitivity are skipped.
+- CSV at 25,000 stored 10,000 counts per metre in this desktop test, a tenth of the 100,000 predicted by the metric formula. Choosing the observed scale reproduced all 40 counts. The reason for the discrepancy is unresolved. Do not assume that reproducing stored counts establishes physical accuracy.
+- The SI report shows rounded checksum means and population deviations alongside sample statistics. The two tested whole-log summaries matched for both axes.
+- Twenty spiral-adjusted cumulative coordinates matched to 0.001 mm on a synthetic 0–90 degree profile, including after reopening an openTILT-generated GTL in gTILT.
+
+Existing files are unchanged. Review prior imports from 25,000 logs before combining them with new surveys. RPP row-count mismatches stop the affected import.
 
 ## Agreed design direction
 
