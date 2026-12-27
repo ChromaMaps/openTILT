@@ -811,7 +811,17 @@ const plotBearing = (az0, angle, mode) => angle === '' ? '' :
 const displayAngle = (az0, bearing, mode) => bearing === '' ? '' :
   mode === 'absolute' ? +bearing : +((mode === 'rst' ? -1 : 1) * (bearing360(bearing-az0+180)-180)).toFixed(9);
 if (typeof module !== 'undefined') Object.assign(module.exports,{firstReading,plotBearing,displayAngle});
-const holeDepths = h => holePts(h).slice(0, holeN(h));
+// Classic array positions are vertices. Face readings belong at segment centres.
+const holeDepths = h => holePts(h).slice(0, holeN(h)).map(z=>atlas500(h)?z+0.25:z);
+function initialSurvey(h) {
+  const s=h.surveys[0];
+  if(atlas500(h) && s?.head[0].trim()==='000000' && s.data.every(row=>row.every(v=>v===0)))
+    return h.surveys.find(x=>surveyWhen(x)&&!x.excluded) || s;
+  return s;
+}
+function plotClock(h,opt,previous) {
+  return opt?.native && previous && !atlas500(h) && !h.atlasMode ? classicStamp : dtStamp;
+}
 const nearestIdx = (pts, d) => { let b = 0, bd = Infinity; for (let i = 0; i < pts.length; i++) { const e = Math.abs(pts[i] - d); if (e < bd - 1e-12) { bd = e; b = i; } } return b; };
 
 function effRows(h, s, opt) {
@@ -968,7 +978,7 @@ function niceRange(lo, hi, include0) {
 
 /* ---- reports ---- */
 function resultsCsv(h, surveys, base, opt) {
-  const z = holePts(h), out = [`hole,${holeName(h)}`, `baseline,${surveyLabel(base)}`, 'depth_m is the mid-point of each reading; the last row is the base point (zero)', 'survey,depth_m,A_incremental_mm,A_cumulative_mm,B_incremental_mm,B_cumulative_mm'];
+  const z = holePts(h), out = [`hole,${holeName(h)}`, `baseline,${surveyLabel(base)}`, atlas500(h)?'Nominal vertex depth in m. Increment spans the segment below each vertex. Base is fixed.':'depth_m is the mid-point of each reading; the last row is the base point (zero)', 'survey,depth_m,A_incremental_mm,A_cumulative_mm,B_incremental_mm,B_cumulative_mm'];
   for (const s of surveys) {
     const A = displacement(h, s, base, 0, opt), B = displacement(h, s, base, 1, opt);
     for (let i = 0; i < z.length; i++) out.push(`${surveyLabel(s).replace(/,/g, '')},${z[i].toFixed(2)},${A.ix[i].toFixed(3)},${A.cx[i].toFixed(3)},${B.ix[i].toFixed(3)},${B.cx[i].toFixed(3)}`);
@@ -1016,13 +1026,13 @@ function movementCsv(h, rows, level, fromSet) {
   for (const r of rows) out.push([surveyLabel(r.set).replace(/,/g, ''), f(r.days, 2), f(r.a, 2), f(r.b, 2), f(r.res, 2), f(r.az, 1), compass(r.az), f(r.dres, 2), f(r.daz, 1), f(r.rate, 1), f(r.avg, 1), f(r.path, 2)].join(','));
   return out.join('\n') + '\n';
 }
-if (typeof module !== 'undefined') module.exports = Object.assign(module.exports || {}, { azimuthOf, compass, levelValue, movementTable, levelName, movementCsv, newOpt, holePts, nearestIdx, effRows, diffs, displacement, absolute, resultant, dtValue, rangeSeries, rangeThickness, lookbackRate, checksum, median, stats, checkReview, medianChanges, stableIdx, unitC, niceFull, depthAxis, niceTicks, niceRange, resultsCsv, timeCsv, corrReport, holeDepths });
+if (typeof module !== 'undefined') module.exports = Object.assign(module.exports || {}, { azimuthOf, compass, levelValue, movementTable, levelName, movementCsv, newOpt, holePts, holeDepths, initialSurvey, plotClock, nearestIdx, effRows, diffs, displacement, absolute, resultant, dtValue, rangeSeries, rangeThickness, lookbackRate, checksum, median, stats, checkReview, medianChanges, stableIdx, unitC, niceFull, depthAxis, niceTicks, niceRange, resultsCsv, timeCsv, corrReport, holeDepths });
 
 /* ===================== MONITORING ANALYSIS (summary, zones, rates, QA/QC) =====================
    Everything here reports numbers and flags for a person to judge; nothing is declared "unstable" or "critical". */
 const DAY = 86400e3, YR = 365.25;
 
-function zeroTail(s) { let k = 0; for (let i = s.data.length - 1; i >= 0 && s.data[i].every(v => v === 0); i--) k++; return k; }
+function zeroTail(s) { if(atlasTime(s))return 0; let k = 0; for (let i = s.data.length - 1; i >= 0 && s.data[i].every(v => v === 0); i--) k++; return k; }
 const incomplete = s => s.data.length > 0 && zeroTail(s) >= Math.min(2, s.data.length);
 const datedSorted = (h, base) => h.surveys.filter(s => s !== base && surveyWhen(s) && !s.excluded && !incomplete(s)).map((s, i) => [s, i]).sort((a, b) => (surveyWhen(a[0]) - surveyWhen(b[0])) || a[1] - b[1]).map(x => x[0]);
 /* series of net movement at one level: baseline (zero) followed by each survey */
@@ -1295,7 +1305,7 @@ function dtSeries(sets) {
 }
 function dtTable(h, base, opt, sets, ranges, rateHours) {
   const S = dtSeries(sets);
-  const stamp=opt?.native && rateHours===.001 ? classicStamp : dtStamp;
+  const stamp=plotClock(h,opt,rateHours===.001);
   const t = S.map(stamp), t0 = surveyWhen(base) ? stamp(base) : t[0];
   const cx = [0, 1].map(c => S.map(s => displacement(h, s, base, c, opt).cx));
   const zones = ranges.map(r => {
