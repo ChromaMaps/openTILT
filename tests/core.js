@@ -252,3 +252,25 @@ classicSet.head[3]='ZA=+10. ZB=-10.'
 assert.ok(Math.abs(core.absolute(geoCopy,classicSet,0,core.newOpt()).cx[0]-3.2)<1e-10)
 console.log('Passed Classic absolute profiles, drawing positions, headers and reserved scale fields.')
 
+// Native gTILT comparison fixtures use synthetic dates and drawings only.
+const desktopOpt={...core.newOpt(),native:true,cmp:false}
+function desktopInterval(date){
+  const surveys=['1027','1448'].map(time=>({...classicSet,head:[date,time,'','']}))
+  return core.dtTable(geoCopy,surveys[0],desktopOpt,surveys,[[0,1]],.001).days[1]
+}
+assert.equal(desktopInterval('11082024'),185/1024)
+assert.equal(desktopInterval('11092024'),186/1024)
+assert.equal(desktopInterval('01011990'),185.75/1024)
+const rapid=['0000','0001'].map(time=>({...classicSet,head:['01012026',time,'','']}))
+const fast=core.dtTable(geoCopy,rapid[0],desktopOpt,rapid,[[0,1]],.001)
+assert.ok(Number.isNaN(fast.zones[0].ra[1]))
+assert.ok(core.dtTable(geoCopy,rapid[0],core.newOpt(),rapid,[[0,1]],.001).days[1]>0)
+geoCopy.stratOut=[{x1:65,y1:499,x2:0,y2:0,placement:'R',a:12,b:15,text:'Clay'}]
+const placed=core.readGtl(core.writeGtl(geoCopy)).gdraw[0]
+assert.deepEqual([placed.x1,placed.placement,placed.a,placed.b,placed.text],[65,'R',12,15,'Clay'])
+const excelText=['INCLINOMETER TIME PLOT COORDINATES','Rates based on latest increment',
+  'Hole No. EXAMPLE Direction A','MMDDYYYY\tElapsed\tZone 1\tZone 2\tZone 3\tZone 1\tZone 2\tZone 3',
+  '\t\t.2/1.2\t1.2/3.2\t3.2/5.2\t','2020-01-01\t0\t0\t0\t0\t0\t0\t0'].join('\n')
+assert.deepEqual(core.parseGtiltOut(excelText)[0].labels,['.2/1.2','1.2/3.2','3.2/5.2'])
+console.log('Passed Classic clock transition, duplicate time, placement and Excel column checks.')
+
