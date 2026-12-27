@@ -12,6 +12,7 @@ const siReview = (() => {
         ![holeConst(h),holeK(h),...holePts(h)].every(Number.isFinite)) throw Error('Check metric SI geometry and sensitivity.');
     if (!n || s.data.length!==n || s.data.some(r=>r.length!==4 || !r.every(Number.isFinite)))
       throw Error('Incomplete survey • '+surveyLabel(s));
+    if (c.ambiguousCal) throw Error('Ambiguous Cal_A or Cal_B below 0.5. Verify the original calibration before reporting.');
     if (c.cmpTok==='CMQ!') throw Error('Legacy CMQ! may already be corrected. Verify original readings before comparison.');
     if (opt.cmp && c.cmp && !depthPlan(s,holeInterval(h))) throw Error('Check compression pattern for '+surveyLabel(s));
     if (opt.spiral && (!h.spiral || h.spiral.length!==n || !h.spiral.every(Number.isFinite))) throw Error('Check spiral readings.');
@@ -107,14 +108,14 @@ const siReview = (() => {
     let g=header(h,b,'Calculation audit',surveyLabel(s)+'    /    Bottom reference');
     const lines=[
       '01     Sample position and calibration',
-      'Source row = reading number − cumulative compression / interval. Interpolate the four faces on the original grid.',
+      'Source row = reading number − cumulative compression / interval. Interpolate and round each face to whole counts.',
       'A = (A0 − A180 + ZA) × (1 + CalA). Apply the same steps to B. Checksums always use stored values.',
       '02     Orientation',
-      'Use (A − RotA × B, B − RotB × A) simultaneously. Rotate by clockwise spiral, then by negative plot angle.',
+      'Subtract RotA × unbiased B from A. Add RotB × unbiased A to B. Apply spiral, then negative plot angle.',
       '03     Displacement',
       'K = 1000 × '+holeInterval(h)+' / (4 × '+holeConst(h)+') = '+fmt(k)+' mm/count. Sum increments upward from the fixed bottom.',
-      'Increment = K × [survey − initial − initial × (survey strain − initial strain)] for each rotated component.',
-      'Depth model is approximate. Strain = change in compression since previous row / interval. First row strain = 0.',
+      'Increment = K × (survey − initial) for each rotated component. CSV strain is diagnostic only.',
+      'Check depth rounding and calibration against independent results. gTILT 3.72 coordinate exports can differ.',
       '04     Active parameters    /    A then B',
       ...states.flatMap(({t,c,plan,held},i)=>[
         (i?'Survey':'Initial')+'     '+surveyLabel(t)+'     •     '+(opt.corr?'Bias '+c.ZA+', '+c.ZB+'     Cal '+c.CALA+', '+c.CALB+'     Rot '+c.ROTA+', '+c.ROTB:'Bias, calibration and rotation off'),
