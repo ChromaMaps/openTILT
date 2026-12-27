@@ -21,11 +21,18 @@ Use **Report → SI profiles and audit PDF** for ticked surveys. The default gTI
 ### Correction limits
 
 - Checksums use unmodified readings. Flags screen for review only. The threshold is the larger of three times the existing axis guide and six times the scaled median absolute deviation.
-- Depth correction is experimental. Use up to nine ascending reading-number and compression pairs in metres with CMP!. Positive compression samples shallower rows. The model interpolates linearly, holds endpoints, and approximates longitudinal strain from the offset change over the preceding interval. The first strain is zero. The displacement calculation subtracts the initial component times the strain difference. Verify against independent processed data before use.
+- Depth correction is experimental. Use up to nine ascending reading-number and compression pairs in metres with CMP!. Include 1,0 to ramp from zero. With no row 1 specified, the first offset applies from the second row to the first knot in the tested 3.72 build. Interpolate each face at the shifted position, hold endpoints and round to whole counts. The strain column is diagnostic only.
 - Legacy CMQ! can indicate previously corrected data. The engine skips additional depth adjustment and the SI review requires original readings. Invalid active patterns block the new reports.
-- Calibration multiplies each biased face difference by one plus its axis adjustment. Spiral interpolation assumes zero at the first reading and treats subsequent zero entries as gaps. Preserve spiral settings in an openTILT project. GTL export does not write new spiral data.
+- Calibration multiplies each biased face difference by one plus its axis adjustment. Enter 0.01 in the correction panel for a 1% increase. GTL writes Cal_A=1.01. Legacy CALA=.01 remains an adjustment. Underscored values below 0.5 in magnitude retain the earlier adjustment interpretation and block new SI reports until checked. Spiral interpolation assumes zero at the first reading and treats subsequent zero entries as gaps. Preserve spiral settings in an openTILT project. GTL export does not write new spiral data.
 
 Run `node tests/core.js` and `node tests/review.js` for synthetic regression checks. Vendor output parity remains unverified.
+
+### gTILT Plus 3.72 comparison
+
+- The desktop application opened exported GTL copies. Synthetic checks covered bias shifts, both rotation signs and overlapping corrections. Rotation uses A minus RotA times the unbiased B difference and B plus RotB times the unbiased A difference.
+- An anonymized field comparison covered two follow-up surveys, two axes, 53 depths and both incremental and cumulative displacement. All 424 values agreed within 0.0005 mm of the three-decimal coordinate export.
+- Eight synthetic depth patterns matched 159 of 160 incremental values. One midpoint differed by 0.01 mm. Check depth-adjusted reports independently.
+- Native calibration multipliers appeared in the desktop editor but did not change the tested coordinate dumps. openTILT applies the multipliers. Keep the two outputs separate for review. These tests do not establish full vendor equivalence.
 
 ## Review decisions
 
