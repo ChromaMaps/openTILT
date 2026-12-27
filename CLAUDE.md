@@ -58,9 +58,14 @@ For P3.2, verify record counts, time zones, segment order, depth datum, fixed en
 
 As an optional read-only test, compare the same VDV file with existing results from a third-party viewer if available. Check preprocessing, averaging and re-zeroing before interpreting any discrepancy. Treat differences as review items. Change shared calculations only when independent evidence supports the change. Keep project details and third-party outputs private. No platform-specific integration, uploads or synchronization are planned.
 
-## First working session
+## Claude handoff for P3.2
 
-Use a local copy of one representative array project. Confirm that calibration matches the instrument. Record whether it is a casing retrofit or direct installation, segment geometry, logging interval, clock basis, reference end, baseline policy and adjustments. Generate both exports into separate directories. A confirmed VDV sample is still needed. Compare first, middle and latest readings at top, middle and bottom before processing the full history.
+Start from the P3.1D code checkpoint `4133a8a` or newer main. Review intervening changes before editing. Run both Node suites first. Keep the existing Classic mapping, SI clock and geometry guard unchanged. Do not run raw conversion.
+
+1. **Confirm the pair.** Find an existing processed Measurand VDV export and the matching processed gTILT template export from the same history and settings. Record version, units, clock basis, installation geometry, reference end, axes, adjustments, filtering and baseline. A confirmed pair is still needed. If unavailable, request the pair and work on synthetic test scaffolding only. Do not guess column meanings or treat a generic CSV as verified VDV.
+2. **Compare before rounding.** Follow the comparison grid above. Record counts of unmatched, duplicated and held timestamps separately. Keep both source values and explain residuals. Check signed A and B independently. Never fill missing values with zero or silently choose a conflicting record.
+3. **Implement the offline preview once verified.** Detect by structure, preserve the original values and provenance, and route uncertain records to review. Exercise single and bulk import, reimport, incremental updates, project reload, GTL round trips, plot and table agreement, and PDF ordering. Include a same-minute pair with distinct seconds.
+4. **Leave a reproducible checkpoint.** Publish only synthetic tests, code and aggregate results. Report the commit, tests, unsupported cases and remaining decisions here. Keep reference evidence local. Do not claim general compatibility based on one installation.
 
 Confirm with the owner whether to use a single baseline or an averaged period, how to select surveys for reporting, whether to overlay prior manual SI histories, and whether folder monitoring is wanted. Do not infer these choices from the sample files. Agree on numerical tolerances before claiming compatibility.
 
