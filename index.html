@@ -584,7 +584,7 @@ aside.left .pnl { border-color:var(--tb-border); box-shadow:none; }
   <input type="file" id="fileEnv" accept=".csv,.txt" hidden>
   <input type="file" id="fileDir" webkitdirectory multiple hidden>
   <input type="file" id="fileCsv" accept=".csv" multiple hidden>
-  <input type="file" id="fileImp" accept=".dat,.txt,.rpp,.csv" multiple hidden>
+  <input type="file" id="fileImp" accept=".dat,.txt,.rpp,.csv,.mat,.log" multiple hidden>
 </header>
 <div id="banner" aria-live="polite"></div>
 <div id="datenote" aria-live="polite"></div>
@@ -653,6 +653,7 @@ aside.left .pnl { border-color:var(--tb-border); box-shadow:none; }
 <div id="modal"><div class="dlg" tabindex="-1">
   <h2><span>Import Measurand SAA data</span><button type="button" class="sm" id="saaMin" title="Minimize / restore this selection window">_</button></h2>
   <div class="info" id="saaInfo"></div>
+  <details><summary>How to verify cyclical adjustment</summary>Drop the processed DAT together with saa_export_info.txt, SAACR_Raw2Data_Processing.Log, ArrayAdjustmentsSaa.mat, multi_saa_allcart.mat and multi_saa_allcart_no_adjustments.mat. Missing or unmatched evidence leaves the adjustment unknown. Geometry holds stay out of plots.</details>
   <div class="quick">
     <b>Select:</b>
     <button data-q="all">All</button><button data-q="none">None</button><button data-q="latest">Latest only</button>
@@ -665,10 +666,10 @@ aside.left .pnl { border-color:var(--tb-border); box-shadow:none; }
   <div class="scroll" id="saaList"></div>
   <div class="opts">
     <label>Segment length (mm) <input type="text" id="saaL"></label>
-    <label>First point in the file is the
+    <label>Mapping
       <select id="saaOrder"><option value="base">base of the string (only if confirmed)</option><option value="top">top of the string (SAAV coordinate origin)</option></select></label>
   </div>
-  <div class="foot"><span id="saaCount"></span><button id="saaCancel">Cancel</button><button class="primary" id="saaOk">Import</button></div>
+  <div class="foot"><span id="saaCount"></span><button id="saaAudit">Review CSV</button><button id="saaCancel">Cancel</button><button class="primary" id="saaOk">Import</button></div>
 </div></div>
 
 <script src="src/core.js"></script>
