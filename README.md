@@ -12,6 +12,16 @@ Use file selection or drag and drop. Direct writes and linked folders are disabl
 
 Run `node tests/core.js` to check the synthetic examples. The checks cover segment order, signed axis increments, a generated GTL round trip and two rejected inputs. They do not establish equivalence to third-party software.
 
+## Comparing reports with gTILT Classic
+
+Use **Classic compare** for the tested gTILT Plus 3.72 configuration with zero shift and rotation enabled, depth adjustment off and no calibration multipliers applied. Check the spiral switch, axis rotation, survey selection, baseline and probe sensitivity separately. **Corrected** retains the normal openTILT calibration and depth workflow for displacement. Absolute position uses the casing shape including the ticked initial survey and skips calibration and depth adjustment in both modes. Switching views does not rewrite the readings.
+
+- Choose **Tabulate** for profile coordinates, instrument checks, stored corrections, headers and geology. In a time plot, Tabulate opens the DT table. Select **Latest increment** when the native report uses that setting. Other tables opens the raw versus corrected review.
+- Classic compare models single-precision rotation and absolute accumulation, and rounds latest-increment timestamps to single-precision days since January 1, 1980. This behavior was inferred from comparison files. Very close start times can coincide, leaving the rate blank. Check the original clocks before reporting. One irregular-interval test differed by 0.0001 mm/day at printed precision.
+- **Report → Plot PDF** starts with paired cumulative and incremental profiles followed by A and B time plots. Use the arrows to order pages and save a layout for batch export. Calendar dates appear above DT plots and elapsed calendar days below.
+- Open **Geology and stratigraphy** to inspect native GTL drawings. X runs from 0 to 100 across a panel. Direction labels use page units from the bottom. Drawing placements, font sizes and color numbers are retained. The preview supports default black and color 15 blue. Custom palettes and printer typography may differ. Recheck early openTILT drawings saved with millimetre X coordinates before reuse.
+- Keep originals and compare a saved copy in gTILT before relying on exchanged reports. Native file compatibility tests do not establish engineering validity.
+
 ## SI review and reports
 
 Open a metric SI log and choose the baseline. Use **Analyze → SI checksums and correction audit** to inspect a survey. The four pages show raw opposing-face sums, two cumulative comparisons on matched scales, and a formula audit. The raw side retains plot rotation. The active side follows the current switches for both surveys. With corrections off, the two sides should agree. Audit CSV includes stored faces, source positions, endpoint holds, active parameters, flags and displacement by reading. Keep the PDF with the CSV for survey identification.
