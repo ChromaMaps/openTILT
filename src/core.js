@@ -136,7 +136,11 @@ function valueLineIdx(h) {
   const idx = [];
   const block = spiralBlock(h);
   if (!block && h.trailer[0].trim() !== 'SPIRAL=0') return idx;
-  for (let i = block ? block.end+1 : 2; i < h.trailer.length; i++) { const t = h.trailer[i].trim(); if (t.startsWith('STRAT')) break; if (t !== '') idx.push(i); }
+  // Native scales occupy fixed slots. Blank AP scales and extra plot fields are legal.
+  const start = block ? block.end+1 : 2;
+  if (/^STRAT=/.test(h.trailer[start+24] || '') || (h.trailer[start+24]==='' && /^STRAT=/.test(h.trailer[start+25] || '')))
+    return [0,1,4,5,8,9,12,13,14,15,16,17,18,19].map(i=>start+i);
+  for (let i = start; i < h.trailer.length; i++) { const t = h.trailer[i].trim(); if (t.startsWith('STRAT')) break; if (t !== '') idx.push(i); }
   return idx;
 }
 
@@ -145,10 +149,9 @@ function parseTrailer(h) {
   const idx = valueLineIdx(h);
   h.scales = null; h.ranges = [];
   if (idx.length !== 14) return;
-  const v = idx.map(i => parseFloat(h.trailer[i]));
-  if (v.some(isNaN)) return;
+  const v = idx.map(i => Number.isFinite(parseFloat(h.trailer[i])) ? parseFloat(h.trailer[i]) : null);
   h.scales = { cd: [v[0], v[1]], id: [v[2], v[3]], ap: [v[4], v[5]], dty: [v[12], v[13]] };
-  for (let i = 0; i < 3; i++) if (Math.abs(v[9 + i] - v[6 + i]) > 1e-9) h.ranges.push([v[6 + i], v[9 + i]]);
+  for (let i = 0; i < 3; i++) if (v[9+i] !== null && v[6+i] !== null && Math.abs(v[9 + i] - v[6 + i]) > 1e-9) h.ranges.push([v[6 + i], v[9 + i]]);
 }
 function writeGtl(h) {
   const trailer = h.trailer.slice();
@@ -161,8 +164,8 @@ function writeGtl(h) {
     }
     if (h.scalesDirty && h.fileScales) {
       const f = h.fileScales, vals = [f.cd[0], f.cd[1], f.id[0], f.id[1], f.ap[0], f.ap[1]];
-      for (let i = 0; i < 6; i++) trailer[idx[i]] = fmtNum(vals[i]);
-      trailer[idx[12]] = fmtNum(f.dty[0]); trailer[idx[13]] = fmtNum(f.dty[1]);
+      for (let i = 0; i < 6; i++) if (Number.isFinite(vals[i])) trailer[idx[i]] = fmtNum(vals[i]);
+      for(let j=0;j<2;j++) if(Number.isFinite(f.dty[j])) trailer[idx[12+j]] = fmtNum(f.dty[j]);
     }
   }
   const original = spiralBlock(h);
@@ -184,12 +187,23 @@ function writeGtl(h) {
     out.push(line && isDataLine(line) && r.length === 4 && line.trim().split(/\s+/).every((v,k) => Number(v) === r[k]) ? line : fmtRow(r));
   }); if (s.post) out.push(...s.post); }
   /* drawings to write (set by the app when geology is saved for GTILT); otherwise the STRAT block is written back as read */
+  const stratStart = trailer.findIndex(l=>/^STRAT=/.test(l));
+  const firstScale = trailer[0].trim()==='SPIRAL=0' ? 2 : trailer[6]?.trim()==='SPIRAL' ? 14+holeN(h) : -1;
+  // Repair the extra blank slot in early openTILT files when exporting drawings.
+  if (firstScale>=0 && stratStart===firstScale+25 && trailer[stratStart-1]==='' &&
+      (h.stratOut || h.gdraw?.length)) trailer.splice(stratStart-1,1);
   if (h.stratOut) {
+    if(h.stratBad) throw Error('Cannot replace an unreadable drawing block.');
     const at = trailer.findIndex(l => /^STRAT=/.test(l)), tail = [];
     if (h.stratOut.length) { tail.push('STRAT=1', ' ' + h.stratOut.length + ' '); for (const d of h.stratOut) { const r = (d.raw || (gdrawLine(d) + '\n' + (d.text || ''))).split('\n'); tail.push(r[0], r[1] || ''); } }
     else tail.push('STRAT=0');
     tail.push('');
-    if (at >= 0) trailer.splice(at, trailer.length - at, ...tail); else { if (trailer[trailer.length - 1] === '') trailer.pop(); trailer.push(...tail); }
+    if (at >= 0) {
+      const count = trailer[at].trim()==='STRAT=0' ? 1 : 2 + 2*Number(trailer[at+1]);
+      if (!Number.isInteger(count) || count<1 || at+count>trailer.length) throw Error('Check drawing block length.');
+      if (at+count<trailer.length) tail.pop();
+      trailer.splice(at,count,...tail);
+    } else { if (trailer[trailer.length - 1] === '') trailer.pop(); trailer.push(...tail); }
   }
   out.push(...trailer);
   return out.join(h.newline);
@@ -429,7 +443,7 @@ function newHoleFromSaa(name, n, Lmm, C, site) {
       ' ' + n + '    ..' + ' '.repeat(21), 'M', 'm', '', String(C), ' 0 '],
     surveys: [],
     trailer: ['SPIRAL=0', name, ' 60', ' 60', '', '', ' 30', ' 30', '', '', ' 500', ' 500', '', '',
-      ' .1', ' .1', ' .1', ' .1', ' .1', ' .1', ' 30', '-30', '', '', '', '', '', 'STRAT=0', ''],
+      ' .1', ' .1', ' .1', ' .1', ' .1', ' .1', ' 30', '-30', '', '', '', '', 'STRAT=0', ''],
     newline: '\r\n', warnings: [], ranges: [], rangesDirty: false
   };
   parseTrailer(h); h.fileScales = JSON.parse(JSON.stringify(h.scales)); h.scalesDirty = false; h.scalesDefault = true;   // placeholder scales: not applied to the plots, replaced on save
@@ -641,6 +655,7 @@ function diffs(h, s, opt) {
   for (let i = 0; i < n; i++) {
     let a = rows[i][0] - rows[i][1], b = rows[i][2] - rows[i][3];
     if (opt.corr) {
+      if (opt.absoluteProfile) c.CALA = c.CALB = 0;
       a *= 1 + c.CALA; b *= 1 + c.CALB;
       // Rotation couples the original differences, before zero shifts.
       const a2 = a - c.ROTA * (b - c.ZB * (1+c.CALB)), b2 = b + c.ROTB * (a - c.ZA * (1+c.CALA)); a = a2; b = b2;
@@ -663,7 +678,8 @@ function displacement(h, cur, base, col, opt) {
   return { inc, cum, ix: inc.concat([0]), cx: cum.concat([0]) };
 }
 function absolute(h, s, col, opt) {      // AP: shape of the casing itself
-  const k = holeK(h), d = diffs(h, s, opt)[col], inc = d.map(v => v * k), cum = cumFromBottom(inc);
+  // Classic Absolute Position uses zero shift and rotation but skips Cal_A/B and CMP.
+  const k = holeK(h), d = diffs(h, s, {...(opt || newOpt()),cmp:false,absoluteProfile:true})[col], inc = d.map(v => v * k), cum = cumFromBottom(inc);
   return { inc, cum, ix: inc.concat([0]), cx: cum.concat([0]) };
 }
 function resultant(h, cur, base, opt, az0) {
