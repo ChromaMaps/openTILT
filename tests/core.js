@@ -207,3 +207,19 @@ assert.deepEqual(core.scaleImport(large,{...inputCsv,countMode:'native'}),[
 ])
 console.log('Passed 160 synthetic desktop import comparisons.')
 
+// Tabulate start clocks, legacy fields, DST, ordering and both signed axes.
+const history = core.newHoleFromSaa('CLOCK',2,500,12500,'Synthetic')
+const addClock = (date,time,k) => core.addImported(history,
+  {data:rows.map(r=>r.map(n=>n*k))},date,time,'demo.dat')
+const refClock = addClock('03092024','1200',0)
+refClock.head[1]=''
+refClock.head[2]='0942'
+const nextClock = addClock('03102024','1200',1)
+const legacyClock = addClock('03112024','0800',2)
+legacyClock.head[1]='8:5:'
+const clocks = core.dtTable(history,refClock,core.newOpt(),[legacyClock,nextClock,refClock],[[0,1]],.001)
+assert.deepEqual(clocks.days,[0,1,1+(20*60+5)/1440])
+assert.equal(clocks.zones[0].ra[1],3)
+assert.equal(clocks.zones[0].rb[1],-1)
+console.log('Passed Tabulate start clocks and signed A/B rates.')
+
