@@ -134,7 +134,7 @@ function gdrawOver(fp, items, elev) {
   for (const d of items) {
     const X1 = fp.sx(d.x1), Y1 = fp.sy(dep(d.y1)); if (!isFinite(X1) || !isFinite(Y1)) continue;
     const isText = d.x2 === 0 && d.y2 === 0 && (d.text || '').trim();
-    if (isText) g += `<text x="${X1}" y="${Y1}" stroke="#fff" stroke-width="2.4" paint-order="stroke">${esc(d.text.trim())}</text>`;
+    if (isText) g += `<text x="${Math.min(fp.x+fp.w-3,Math.max(fp.x+3,X1))}" text-anchor="${X1>fp.x+fp.w/2?'end':'start'}" y="${Y1}" stroke="#fff" stroke-width="2.4" paint-order="stroke">${esc(d.text.trim())}</text>`;
     else { g += `<line x1="${X1}" y1="${Y1}" x2="${fp.sx(d.x2)}" y2="${fp.sy(dep(d.y2))}" stroke="#5b3a8c" stroke-width="1"/>`; if ((d.text || '').trim()) g += `<text x="${X1 + 2}" y="${Y1 - 3}" stroke="#fff" stroke-width="2.4" paint-order="stroke">${esc(d.text.trim())}</text>`; }
   }
   return g + '</g>';
@@ -151,10 +151,18 @@ function profilePage(ctx) {
   const data = sets.map(s => kind === 'ap' ? absolute(h, s, col, opt) : kind === 'res' ? null : displacement(h, s, base, col, opt));
   const res = kind === 'res' ? sets.map(s => resultant(h, s, base, opt, P.azBase)) : null;
   const L = kind === 'res' ? res.map(r => r.r) : data.map(d => d.cx), R = kind === 'res' ? res.map(r => r.az) : data.map(d => d.ix);
+  // Classic paired profiles share depth, survey selection and legend, with independent axis scales.
+  const paired = P.pair, metric = paired === 'id' ? 'ix' : 'cx';
+  if (paired) {
+    for (let i=0;i<n;i++) {
+      L[i]=data[i][metric];
+      R[i]=(kind==='ap' ? absolute(h,sets[i],1,opt) : displacement(h,sets[i],base,1,opt))[metric];
+    }
+  }
   const ghostL = (ctx.ghosts || []).map(g => g.cx);
-  const FL = kind === 'res' ? fullScale(L, userFull(P, 'cd', col)) : fullScale(L.concat(ghostL), userFull(P, kind === 'ap' ? 'ap' : 'cd', col));
-  const FR = kind === 'res' ? 360 : fullScale(R, userFull(P, kind === 'ap' ? 'ap' : 'id', col));
-  const lay = P.layout || 'both', one = lay !== 'both';
+  const FL = paired ? fullScale(L,userFull(P,paired,0)) : kind === 'res' ? fullScale(L, userFull(P, 'cd', col)) : fullScale(L.concat(ghostL), userFull(P, kind === 'ap' ? 'ap' : 'cd', col));
+  const FR = paired ? fullScale(R,userFull(P,paired,1)) : kind === 'res' ? 360 : fullScale(R, userFull(P, kind === 'ap' ? 'ap' : 'id', col));
+  const lay = paired ? 'both' : P.layout || 'both', one = lay !== 'both';
   const geo = one ? [{ x: 110, w: 640, which: lay === 'right' ? 'R' : 'L' }] : [{ x: 90, w: 243, which: 'L' }, { x: 545, w: 245, which: 'R' }];
   const top = 102, hgt = 418, sty = setStyles(n, P.colorMode, P.symbols, P.lw, P, sets);
   const axisLbl = P.elev && P.refElev !== '' && isFinite(+P.refElev) ? d => tnum(+(+P.refElev - d).toFixed(2)) : tnum;
@@ -166,14 +174,14 @@ function profilePage(ctx) {
     const left = gp.which === 'L', F = left ? FL : FR, series = left ? L : R;
     const xd = kind === 'res' ? (left ? [0, FL] : [0, 360]) : [-F, F];
     const xt = kind === 'res' ? (left ? rectTicks(FL) : [0, 90, 180, 270, 360].map(v => ({ v, l: String(v) }))) : symTicks(F);
-    const fp = framePanel({ x: gp.x, y: top, w: gp.w, h: hgt, xd, ydom: [da.top, da.bot], yt, xTicks: xt, xlab: kind === 'res' ? (left ? 'Displacement (mm)' : 'Azimuth (deg)') : 'Displacement (mm)', axisId: kind === 'ap' ? 'ap' + col : (left ? 'cd' + col : 'id' + col), depthId: 'depth' });
+    const fp = framePanel({ x: gp.x, y: top, w: gp.w, h: hgt, xd, ydom: [da.top, da.bot], yt, xTicks: xt, xlab: kind === 'res' ? (left ? 'Displacement (mm)' : 'Azimuth (deg)') : kind==='ap' ? 'Position (mm)' : 'Displacement (mm)', axisId: paired ? paired+(left?0:1) : kind === 'ap' ? 'ap' + col : (left ? 'cd' + col : 'id' + col), depthId: 'depth' });
     g += fp.g;
     if (P.strat) g += stratUnder(fp, P.strat, left, one);
     if (left) for (const gh of (ctx.ghosts || [])) g += drawSeries(fp, { color: '#6fa8dc', width: 1, dash: '3 2', marker: null }, gh.cx, pts);
     sets.forEach((s, i) => { g += drawSeries(fp, { ...sty[i], last: i === n - 1 }, series[i], pts); });
       if (ctx.hoverSurvey) { const hi = sets.indexOf(ctx.hoverSurvey); if (hi >= 0) g += drawSeries(fp, { color:'#fff', width:6.5, marker:null }, series[hi], pts) + drawSeries(fp, { color:'#1f6feb', width:3.2, marker:null }, series[hi], pts); }
     if (P.strat) g += stratOver(fp, P.strat, left, one);
-    if (P.gdraw && P.gdraw.length && kind === 'cd' && left) g += gdrawOver(fp, P.gdraw, P.gElev);
+    if (P.gdraw && P.gdraw.length && kind === 'cd' && (paired ? paired==='cd' : left)) g += gdrawOver(fp, P.gdraw, P.gElev);
     if (ctx.hilite !== undefined && ctx.hilite !== null && ctx.hilite !== -1) {
       const iv = holeInterval(h), hl = typeof ctx.hilite === 'number' ? [pts[ctx.hilite] - iv / 2, pts[ctx.hilite] + iv / 2] : [ctx.hilite.lo, ctx.hilite.hi], ya = fp.sy(hl[0]), yb = fp.sy(hl[1]);
       g += `<g clip-path="url(#${fp.cid})"><rect x="${fp.x}" y="${Math.min(ya, yb)}" width="${fp.w}" height="${Math.max(Math.abs(yb - ya), 2)}" fill="#ffd54a" fill-opacity="0.45" stroke="#e0a800" stroke-width="0.8"/></g>`;
@@ -183,8 +191,8 @@ function profilePage(ctx) {
       const y1 = fp.sy(pts[nearestIdx(pts, r[0])]), y2 = fp.sy(pts[nearestIdx(pts, r[1])]);
       g += bracket(gp.x + gp.w, y1, y2, left ? RED : '#444', 1);
     }
-    g += `<text x="${gp.x + gp.w / 2}" y="${top + hgt + 33}" text-anchor="middle" font-size="12">${esc(left ? names[0] : names[1])}</text>`;
-    if (dirText) g += `<text x="${gp.x + gp.w / 2}" y="${top + hgt + 49}" text-anchor="middle" font-size="12">${dirText}</text>`;
+    g += `<text x="${gp.x + gp.w / 2}" y="${top + hgt + 33}" text-anchor="middle" font-size="12">${esc(paired ? names[paired==='id'?1:0] : left ? names[0] : names[1])}</text>`;
+    if (dirText) g += `<text x="${gp.x + gp.w / 2}" y="${top + hgt + 49}" text-anchor="middle" font-size="12">${paired ? 'Direction  '+(left?'A':'B') : dirText}</text>`;
     const dl = P.elev ? ['Elev.', '(m)'] : ['Depth', '(m)'];
     if (left || one) g += `<text x="${gp.x - 44}" y="${top + hgt / 2}" text-anchor="middle" font-size="10">${dl[0]}</text><text x="${gp.x - 44}" y="${top + hgt / 2 + 16}" text-anchor="middle" font-size="10">${dl[1]}</text>`;
     else g += `<text x="${gp.x - 46}" y="${top + hgt / 2}" text-anchor="middle" font-size="10">${dl[0]}</text><text x="${gp.x - 46}" y="${top + hgt / 2 + 16}" text-anchor="middle" font-size="10">${dl[1]}</text>`;
@@ -195,7 +203,7 @@ function profilePage(ctx) {
   if (one) g = g.replace('</clipPath>', '</clipPath>');
   const lgX = one ? 768 : lx; let ly = top + 6;
   let lg = `<text x="${lgX}" y="${ly + 4}" font-size="10">LEGEND</text>`; ly += rh;
-  lg += `<text x="${lgX}" y="${ly + 4}" font-size="10">Initial</text><text x="${lgX + 44}" y="${ly + 4}" font-size="10">${esc(surveyShort(base))}</text>`; ly += rh;
+  if(kind!=="ap") lg += `<text x="${lgX}" y="${ly + 4}" font-size="10">Initial</text><text x="${lgX + 44}" y="${ly + 4}" font-size="10">${esc(surveyShort(base))}</text>`; ly += rh;
   for (const r of rows) {
     const hit = r.idx ? ` data-set="${hole_index(h, r.idx)}" style="cursor:pointer"` : '';
     lg += `<g${hit}>`;
@@ -206,9 +214,9 @@ function profilePage(ctx) {
   if (!one) g += lg; else g += `<g transform="translate(${one ? -0 : 0},0)">${lg}</g>`;
   const refTxt = P.refElev !== '' && P.refElev != null ? `Ref. Elevation ${P.refElev} m` : 'Ref. Elevation m';
   g += `<text x="${one ? 768 : 365}" y="${top + hgt - 32}" font-size="10">${esc(refTxt)}</text>`;
-  if (P.skew !== '' && P.skew != null && isFinite(+P.skew)) g += `<text x="${one ? 768 : 365}" y="${top + hgt - 19}" font-size="10">${kind === 'res' ? 'Axes rotated: A = azimuth ' + (+P.skew) + '°' : 'Azimuth of ' + 'AB'[col] + ': ' + (((+P.skew + 90 * col) % 360 + 360) % 360) + '°'}</text>`;
+  if (!paired && P.skew !== '' && P.skew != null && isFinite(+P.skew)) g += `<text x="${one ? 768 : 365}" y="${top + hgt - 19}" font-size="10">${kind === 'res' ? 'Axes rotated: A = azimuth ' + (+P.skew) + '°' : 'Azimuth of ' + 'AB'[col] + ': ' + (((+P.skew + 90 * col) % 360 + 360) % 360) + '°'}</text>`;
   const corrected = sets.some(hasCorr);
-  g += textBlock(h, { ...P, footnote: P.siNote || (corrected ? '* Stored corrections (application depends on correction switches)' : '') }, top + hgt + 76);
+  g += textBlock(h, { ...P, footnote: P.siNote || (kind==='ap' ? (opt.corr ? 'Absolute position · zero shift and rotation enabled · calibration and depth corrections excluded' : 'Absolute position · zero shift and rotation off') : '') || (corrected ? '* Stored corrections (application depends on correction switches)' : '') }, top + hgt + 76);
   return pageWrap(g);
 }
 
@@ -217,6 +225,15 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 /* labelled ticks at least ~130 px apart (like GTILT: e.g. a label every 2 years) plus short unlabelled minor ticks between them */
 function timeTicks(lo, hi, wpx) {
   const span = (hi - lo) / 2.63e9, maxL = Math.max(2, Math.floor(wpx / 130));
+  if (hi>lo && hi-lo<90*864e5) {
+    const interval = [1,2,3,6,12,24,48,72,120,168,336,504,672].map(h=>h*36e5).find(ms=>(hi-lo)/ms<=maxL)||28*864e5;
+    const ticks=[];
+    for(let x=Math.ceil(lo/interval)*interval;x<=hi;x+=interval){
+      const d=new Date(x), clock=interval<864e5?' '+d.toISOString().slice(11,16):'';
+      ticks.push({v:x,l:dateLbl(x)+clock});
+    }
+    return ticks;
+  }
   const step = [1, 2, 3, 6, 12, 24, 36, 60, 120, 240].find(s => span / s <= maxL) || 240, minor = step >= 24 ? 12 : step === 12 ? 3 : step === 6 || step === 3 || step === 2 ? 1 : 0;
   const out = [], seen = new Set();
   const start = (m) => { const d = new Date(lo); d.setUTCDate(1); d.setUTCHours(0, 0, 0, 0); if (m >= 12) d.setUTCMonth(0); else d.setUTCMonth(Math.floor(d.getUTCMonth() / m) * m); while (d.getTime() < lo - 1) d.setUTCMonth(d.getUTCMonth() + m); return d; };
@@ -232,10 +249,12 @@ function timePage(ctx) {
   const mono = !!P.timeMono;
     const pal = mono ? ['#111111', '#555555', '#888888'] : ['#d62728', '#1f77b4', '#2ca02c'], marks = ['sq', 'tu', 'dia'];
     const patterns = [null, '7 3', '2 3'];
-  const cxs = sets.map(s => displacement(h, s, base, col, opt).cx);
+  const cxs = sets.map(s => displacement(h, s, base, col===2?0:col, opt).cx);
+  const otherAxis=col===2 ? sets.map(s=>displacement(h,s,base,1,opt).cx) : null;
   const unit = kind === 'dt' ? 'Displ.|(mm)' : kind === 'sst' ? 'Shear strain|(%)' : (P.rateUnit === 'yr' ? 'Rate|(mm/yr)' : 'Rate|(mm/day)');
   const series = ranges.map((r, j) => {
     let v = cxs.map(cx => dtValue(h, cx, r[0], r[1]));
+    if(otherAxis) v=v.map((a,i)=>Math.hypot(a,dtValue(h,otherAxis[i],r[0],r[1])));
     if (kind === 'sst') { const th = rangeThickness(h, r[0], r[1]) * 1000; v = v.map(a => th > 0 ? a / th * 100 : NaN); }
     if (kind === 'rate') { v = lookbackRate(times, cxs.map(cx => dtValue(h, cx, r[0], r[1])), P.rateDays === 'prev' ? 0.001 : (+P.rateDays || 1) * 24); if (P.rateUnit === 'yr') v = v.map(a => a * 365.25); }
     return { r, v, color: pal[j % 3], marker: marks[j % 3], dash: mono ? patterns[j % 3] : null };
@@ -274,10 +293,10 @@ function timePage(ctx) {
   const u = unit.split('|');
   g += `<text x="${x - 52}" y="${top + hgt / 2}" text-anchor="middle" font-size="10">${u[0]}</text><text x="${x - 52}" y="${top + hgt / 2 + 14}" text-anchor="middle" font-size="10">${u[1]}</text>`;
   const what = kind === 'dt' ? 'Displacements' : kind === 'sst' ? 'Shear strains' : `Rates (${P.rateDays === 'prev' ? 'previous reading' : +P.rateDays === 1 ? 'gTILT Classic 24 h' : P.rateDays + '-day lookback'})`;
-  g += `<text x="${x + w / 2}" y="72" text-anchor="middle" font-size="10.5">${what} shown are in the ${'AB'[col]} Direction</text>`;
+  g += `<text x="${x + w / 2}" y="72" text-anchor="middle" font-size="10.5">${col===2 ? 'Resultant displacement (A and B)' : what+' shown are in the '+'AB'[col]+' Direction'}</text>`;
   series.forEach((s, j) => { const ly = top + 16 + j * 16; g += `<path d="M${x + 12},${ly}h22" stroke="${s.color}" stroke-width="1.4" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''}/>` + mark(s.marker, x + 23, ly, s.color, 3) + `<text x="${x + 42}" y="${ly + 3.5}" font-size="10.5">${s.r[0]}/${s.r[1]} m</text>`; });
   g += `<text x="${x + w / 2}" y="${top + hgt + 40}" text-anchor="middle" font-size="12">${kind === 'dt' ? 'Displacement versus Time' : kind === 'sst' ? 'Shear Strain versus Time' : 'Rate of Displacement versus Time'}</text>`;
-  g += textBlock(h, { ...P, footnote: sets.some(hasCorr) ? '* Corrections applied to some sets' : '' }, top + hgt + 76);
+  g += textBlock(h, { ...P, footnote: 'Baseline '+surveyShort(base)+' · '+(opt.corr?'Corrections on':'Corrections off')+' · Depth correction '+(opt.cmp?'on':'off')+' · Probe sensitivity '+holeConst(h) }, top + hgt + 76);
   return pageWrap(g);
 }
 
