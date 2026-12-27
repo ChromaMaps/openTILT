@@ -1,5 +1,7 @@
 # openTILT
 
+[Launch openTILT](https://chromamaps.github.io/openTILT/) · [SAAV roadmap and developer handoff](CLAUDE.md) · [Download offline ZIP](https://github.com/ChromaMaps/openTILT/archive/refs/heads/main.zip)
+
 An offline desktop browser workspace for slope inclinometers (SI), ShapeArray (SAAV) and vibrating wire piezometers (VWP).
 
 **Development status** — SI and SAAV preview. VWP and multi-source reconciliation are planned. No validated engineering release is available.
