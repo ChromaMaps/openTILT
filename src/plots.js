@@ -211,12 +211,12 @@ function profilePage(ctx) {
     else g += `<text x="${gp.x - 46}" y="${top + hgt / 2}" text-anchor="middle" font-size="10">${dl[0]}</text><text x="${gp.x - 46}" y="${top + hgt / 2 + 16}" text-anchor="middle" font-size="10">${dl[1]}</text>`;
   });
   // legend between the panels (or at the right when one panel)
-  const items = sets.map((s, i) => ({ label: surveyShort(s) + (hasCorr(s) ? ' *' : ''), st: { ...sty[i] }, idx: s }));
+  const items = sets.map((s, i) => ({ label: (atlasTime(s)||surveyShort(s)) + (hasCorr(s) ? ' *' : ''), st: { ...sty[i] }, idx: s }));
   const rows = legendRows(items, P.colorMode), lx = one ? (lay === 'right' ? 770 : 770) : 360, rh = Math.min(15.5, 340 / (rows.length + 2));
   if (one) g = g.replace('</clipPath>', '</clipPath>');
   const lgX = one ? 768 : lx; let ly = top + 6;
   let lg = `<text x="${lgX}" y="${ly + 4}" font-size="10">LEGEND</text>`; ly += rh;
-  if(kind!=="ap") lg += `<text x="${lgX}" y="${ly + 4}" font-size="10">Initial</text><text x="${lgX + 44}" y="${ly + 4}" font-size="10">${esc(surveyShort(base))}</text>`; ly += rh;
+  if(kind!=="ap") lg += `<text x="${lgX}" y="${ly + 4}" font-size="10">Initial</text><text x="${lgX + 44}" y="${ly + 4}" font-size="10">${esc(atlasTime(base)||surveyShort(base))}</text>`; ly += rh;
   for (const r of rows) {
     const hit = r.idx ? ` data-set="${hole_index(h, r.idx)}" style="cursor:pointer"` : '';
     lg += `<g${hit}>`;
@@ -258,7 +258,7 @@ const dateLbl = t => { const d = new Date(t); return `${d.getUTCDate()} ${MON[d.
 /* ctx: {hole, base, sets (dated), opt, col, kind:'dt'|'sst'|'rate', ranges, P:{colors, rateUnit, scales:{dty,dtx}}} */
 function timePage(ctx) {
   const { hole: h, base, opt, col, kind, ranges, P } = ctx, sets = dtSeries(ctx.sets);
-  const times = sets.map(opt.native && P.rateDays==='prev'?classicStamp:dtStamp);
+  const times = sets.map(plotClock(h,opt,P.rateDays==='prev'));
   const mono = !!P.timeMono;
     const pal = mono ? ['#111111', '#555555', '#888888'] : ['#d62728', '#1f77b4', '#2ca02c'], marks = ['sq', 'tu', 'dia'];
     const patterns = [null, '7 3', '2 3'];
@@ -269,7 +269,7 @@ function timePage(ctx) {
     let v = cxs.map(cx => dtValue(h, cx, r[0], r[1]));
     if(otherAxis) v=v.map((a,i)=>Math.hypot(a,dtValue(h,otherAxis[i],r[0],r[1])));
     if (kind === 'sst') { const th = rangeThickness(h, r[0], r[1]) * 1000; v = v.map(a => th > 0 ? a / th * 100 : NaN); }
-    if (kind === 'rate') { v = lookbackRate(times, cxs.map(cx => dtValue(h, cx, r[0], r[1])), P.rateDays === 'prev' ? 0.001 : (+P.rateDays || 1) * 24); if (P.rateUnit === 'yr') v = v.map(a => a * 365.25); }
+    if (kind === 'rate') { v = lookbackRate(times, v, P.rateDays === 'prev' ? 0.001 : (+P.rateDays || 1) * 24); if (P.rateUnit === 'yr') v = v.map(a => a * 365.25); }
     return { r, v, color: pal[j % 3], marker: marks[j % 3], dash: mono ? patterns[j % 3] : null };
   });
   const allv = series.flatMap(s => s.v.filter(isFinite));
@@ -281,9 +281,11 @@ function timePage(ctx) {
   let tl = times.length ? Math.min(...times) : Date.now() - 3e10, th = times.length ? Math.max(...times) : Date.now();
   if (ux && isFinite(ux[0])) tl = ux[0]; if (ux && isFinite(ux[1])) th = ux[1];
   const D=864e5, spanT=Math.max(th-tl,D),auto=!(ux && isFinite(ux[0]) && isFinite(ux[1]));
-  const xd=auto?[Math.floor(tl/D)*D, (Math.floor(th/D)+1)*D]:[tl,th];
-  const xT = auto && xd[1]-xd[0]<=7*D ? Array.from({length:(xd[1]-xd[0])/D+1},(_,i)=>({v:xd[0]+i*D,l:dateLbl(xd[0]+i*D)})) : timeTicks(xd[0],xd[1],680);
-  const origin=surveyWhen(base)?Math.floor(dtStamp(base)/D)*D:xd[0];
+  const short=(atlas500(h)||h.atlasMode) && auto && th>tl && th-tl<D;
+  const xd=short?[tl,th]:auto?[Math.floor(tl/D)*D, (Math.floor(th/D)+1)*D]:[tl,th];
+  const xT = short ? [tl,Math.floor((tl+th)/2000)*1000,th].filter((v,i,a)=>!i||v>a[i-1]).map(v=>({v,l:dateLbl(v)+" "+new Date(v).toISOString().slice(11,19)})) : auto && xd[1]-xd[0]<=7*D ? Array.from({length:(xd[1]-xd[0])/D+1},(_,i)=>({v:xd[0]+i*D,l:dateLbl(xd[0]+i*D)})) : timeTicks(xd[0],xd[1],680);
+  const exactBase=(atlas500(h)||h.atlasMode)&&surveyWhen(base);
+  const origin=exactBase?dtStamp(base):surveyWhen(base)?Math.floor(dtStamp(base)/D)*D:xd[0];
   for(const tick of xT)tick.bottom=tnum((tick.v-origin)/D);
   const yT = niceTicks(y0, y1, 8).map(v => ({ v, l: tnum(v) }));
   const top = 105, hgt = 418, x = 91, w = 698;
@@ -309,9 +311,9 @@ function timePage(ctx) {
   const u = unit.split('|');
   g += `<text x="${x - 52}" y="${top + hgt / 2}" text-anchor="middle" font-size="10">${u[0]}</text><text x="${x - 52}" y="${top + hgt / 2 + 14}" text-anchor="middle" font-size="10">${u[1]}</text>`;
   const what = kind === 'dt' ? 'Displacements' : kind === 'sst' ? 'Shear strains' : `Rates (${P.rateDays === 'prev' ? 'previous reading' : +P.rateDays === 1 ? 'gTILT Classic 24 h' : P.rateDays + '-day lookback'})`;
-  g += `<text x="${x + w / 2}" y="127" text-anchor="middle" font-size="10.5">${col===2 ? 'Resultant displacement (A and B)' : what+' shown are in the '+'AB'[col]+' Direction'}</text>`;
+  g += `<text x="${x + w / 2}" y="127" text-anchor="middle" font-size="10.5">${col===2 ? (kind==='rate'?'Resultant rate (A and B)':'Resultant displacement (A and B)') : what+' shown are in the '+'AB'[col]+' Direction'}</text>`;
   series.forEach((s, j) => { const ly = top + 74 + j * 24; g += `<path d="M${x + 12},${ly}h22" stroke="${s.color}" stroke-width="1.4" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''}/>` + mark(s.marker, x + 23, ly, s.color, 3) + `<text x="${x + 42}" y="${ly + 3.5}" font-size="10.5">${s.r[0]}/${s.r[1]} m</text>`; });
-  g += `<text x="${x + w / 2}" y="${top + hgt + 40}" text-anchor="middle" font-size="12">Days since ${dateLbl(origin)}</text>`;
+  g += `<text x="${x + w / 2}" y="${top + hgt + 40}" text-anchor="middle" font-size="12">Days since ${dateLbl(origin)}${exactBase?" "+dtClock(base).label:""}</text>`;
   g += textBlock(h, { ...P, footnote: 'Baseline '+surveyShort(base)+' · '+(opt.native?'Classic comparison · Calibration off':opt.corr?'Corrections on':'Corrections off')+' · Depth correction '+(opt.cmp?'on':'off')+' · Probe sensitivity '+holeConst(h) }, top + hgt + 76);
   return pageWrap(g);
 }
