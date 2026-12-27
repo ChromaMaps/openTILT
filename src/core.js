@@ -88,6 +88,13 @@ function readGtl(text) {
   for (const s of bad.slice(0, 5)) h.warnings.push(`A survey has the date field '${s.head[0].trim()}' (time ${s.head[1].trim()}), which is not a valid MMDDYYYY date. Use the "Fix date" button next to it in the list.`);
   if (bad.length > 5) h.warnings.push(`...and ${bad.length - 5} more surveys with invalid dates.`);
   if (holeUnits(h) !== 'M') h.warnings.push(`Units are "${holeUnits(h)}". Only metric files have been verified.`);
+  const block = spiralBlock(h);
+  if (block) {
+    h.spiral = block.values;
+    h.warnings.push('GTL spiral angles loaded. Enable spiral correction in Corrections to apply them.');
+  } else if (h.trailer[0].trim() !== 'SPIRAL=0') {
+    h.warnings.push('Unrecognized spiral block preserved without applying a correction. Check the original file.');
+  }
   parseTrailer(h); parseStrat(h);
   h.fileScales = h.scales ? JSON.parse(JSON.stringify(h.scales)) : null;
   h.scalesDirty = false;
@@ -115,9 +122,21 @@ const gdrawLine = d => `${gnum(d.x1)}${gnum(d.y1)}${gnum(d.x2)}${gnum(d.y2)}${St
 const gdrawKey = d => d.raw || gdrawLine(d) + '\n' + (d.text || '');
 function fmtRow(r) { return r.map(v => v < 0 ? String(v) : ' ' + v).join(' ') + ' '; }
 function fmtNum(x) { let s = String(x); if (s.startsWith('0.')) s = s.slice(1); else if (s.startsWith('-0.')) s = '-' + s.slice(2); return s.startsWith('-') ? s : ' ' + s; }
+// gTILT Plus 3.72 writes twelve subheader lines and one cumulative angle per station.
+function spiralBlock(h) {
+  const t = h.trailer;
+  if (t[0].trim() !== 'SPIRAL=1' || t[6]?.trim().toUpperCase() !== 'SPIRAL') return null;
+  let end = 13;
+  while (end < t.length && /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(t[end].trim()) && end < 13 + holeN(h)) end++;
+  if (end !== 13 + holeN(h) || !t[end]?.trim()) return null;
+  const values = t.slice(13,end).map(Number);
+  return values.every(Number.isFinite) ? {values,end} : null;
+}
 function valueLineIdx(h) {
   const idx = [];
-  for (let i = 2; i < h.trailer.length; i++) { const t = h.trailer[i].trim(); if (t.startsWith('STRAT')) break; if (t !== '') idx.push(i); }
+  const block = spiralBlock(h);
+  if (!block && h.trailer[0].trim() !== 'SPIRAL=0') return idx;
+  for (let i = block ? block.end+1 : 2; i < h.trailer.length; i++) { const t = h.trailer[i].trim(); if (t.startsWith('STRAT')) break; if (t !== '') idx.push(i); }
   return idx;
 }
 
@@ -146,6 +165,16 @@ function writeGtl(h) {
       trailer[idx[12]] = fmtNum(f.dty[0]); trailer[idx[13]] = fmtNum(f.dty[1]);
     }
   }
+  const original = spiralBlock(h);
+  if (h.spiral) {
+    if (h.spiral.length !== holeN(h) || !h.spiral.every(Number.isFinite))
+      throw Error('Check spiral angles against the number of readings before saving.');
+    if (!original && trailer[0].trim() !== 'SPIRAL=0') throw Error('Cannot replace an unrecognized spiral block.');
+    if (!original || h.spiral.some((v,i)=>v!==original.values[i])) {
+      const meta = original ? trailer.slice(1,13) : [h.surveys[0].head[0],'',h.surveys[0].head[1],'','','SPIRAL','','','','','',''];
+      trailer.splice(0,original ? original.end : 1,'SPIRAL=1',...meta,...h.spiral.map(v=>' '+v));
+    }
+  } else if (original && h.spiral === null) trailer.splice(0,original.end,'SPIRAL=0');
   const header = h.header.slice();
   if (h.surveys.length && holeN(h) !== h.surveys[0].data.length && h.surveys.every(x => x.data.length === h.surveys[0].data.length)) header[7] = header[7].replace(/^\s*\d+/, ' ' + h.surveys[0].data.length);
   if (parseInt(header[12].trim(), 10) !== h.surveys.length) header[12] = ' ' + h.surveys.length + ' ';
@@ -202,7 +231,7 @@ function readRstCsv(text) {
   for (const ln of lines) {
     const p = ln.split(',').map(x => x.trim());
     if (!p[0]) continue;
-    if (/^File Type$/i.test(p[0]) && /spiral/i.test(p[1] || '')) throw new Error('This is an RST spiral (probe twist) survey, not inclinometer readings, so it cannot be added as a survey. Spiral data is not used by openTILT.');
+    if (/^File Type$/i.test(p[0]) && /spiral/i.test(p[1] || '')) throw new Error('This is an RST spiral (probe twist) survey, not inclinometer readings, so it cannot be added as a survey. Use a validated GTL spiral block or enter cumulative angles in Corrections.');
     if (/^Depth$/i.test(p[0]) && p.length >= 5 && /face/i.test(p[1])) {
       if (p.slice(1,5).join(',').replace(/\s/g,'').toLowerCase() !== 'facea+,facea-,faceb+,faceb-') throw new Error('Unexpected CSV face order. Expected A+, A-, B+, B-.');
       inData = true; continue;
@@ -249,6 +278,14 @@ function reviewSensitivity(h) {
 }
 function scaleImport(h, imp) {
   if (!imp.raw || !imp.kind) return imp.data;
+  if (reviewSensitivity(h)) {
+    const factors = imp.kind === 'rpp' ? {compensate:2, unchanged:1, historical:4} : {native:10000, metric:2*holeConst(h)/imp.interval};
+    const factor = factors[imp.countMode];
+    if (!Number.isFinite(factor) || holeInterval(h)!==0.5 ||
+        (imp.kind==='rpp' && imp.instrumentConstant!==25000))
+      throw Error('Verify the 25,000 sensitivity and select an import scale for a 0.5 m log. RPP requires instrument constant 25,000.');
+    return imp.raw.map(row=>row.map(v=>Math.round(v*factor)));
+  }
   const C = holeConst(h), L = holeInterval(h);
   if (imp.kind === 'rpp') {
     // Storage conversion is independent of the RPP sensitivity fields.
@@ -260,6 +297,7 @@ function scaleImport(h, imp) {
 }
 function addImported(h, imp, date, time, name) {
   if (imp.raw && imp.kind) {
+    if (reviewSensitivity(h) && imp.warnings) imp.warnings.push('Review sensitivity 25,000. Import scale choice: '+(imp.countMode || 'none'));
     if (imp.kind === 'rpp' && imp.warnings) {
       const known = holeUnits(h) === 'M' && holeInterval(h) === 0.5 && [12500,25000].includes(holeConst(h));
       if (!known) imp.warnings.push('Unverified RPP storage convention. Compare counts in gTILT before using this survey.');
@@ -300,7 +338,7 @@ function addImported(h, imp, date, time, name) {
   if (s.head.length > 5 && imp.serial) s.head[5] = imp.serial;
   if (imp.kind === 'csv' && s.head.length > 6) s.head[6] = imp.reel || '';
   if (imp.desc && s.head.length > 12) s.head[s.head.length - 2] = imp.desc;
-  s.head[s.head.length - 1] = 'This set imported from ' + name;
+  s.head[s.head.length - 1] = 'This set imported from ' + name + (imp.countMode && reviewSensitivity(h) ? ' [' + imp.countMode + ']' : '');
   h.surveys.push(s);
   return s;
 }
@@ -670,7 +708,7 @@ function lookbackRate(times, vals, minHours) {
 }
 const checksum = (s, col, rows) => (rows || s.data).map(r => r[2 * col] + r[2 * col + 1]);
 const median = a => { const b = a.slice().sort((x, y) => x - y), n = b.length; return n ? (n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2) : NaN; };
-function stats(a) { const n = a.length, m = a.reduce((x, y) => x + y, 0) / n, sd = Math.sqrt(a.reduce((x, y) => x + (y - m) * (y - m), 0) / Math.max(n - 1, 1)); return { n, mean: m, std: sd, median: median(a), min: Math.min(...a), max: Math.max(...a) }; }
+function stats(a) { const n = a.length, m = a.reduce((x, y) => x + y, 0) / n, sd = Math.sqrt(a.reduce((x, y) => x + (y - m) * (y - m), 0) / Math.max(n - 1, 1)); return { n, mean: m, std: sd, populationStd: sd * Math.sqrt((n-1)/n), median: median(a), min: Math.min(...a), max: Math.max(...a) }; }
 /* checksum review: flagged readings (far from the median) and the largest jumps between neighbours */
 /* counts that equal 0.01 mm of displacement per reading (the paper's "reading unit"); k = mm per count */
 const unitC = h => 0.01 / holeK(h);
