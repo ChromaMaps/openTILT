@@ -53,7 +53,11 @@ assert.deepEqual(core.scaleImport(metric,rpp),rpp.raw)
 assert.throws(()=>core.addImported(metric,{...rpp,raw:[...rpp.raw,rpp.raw[0]]},'01032020','1200','extra.rpp'),/readings/)
 assert.equal(metric.surveys.length,0)
 metric.header[11] = '25000'
-assert.deepEqual(core.scaleImport(metric,rpp)[0],[12,-12,8,-8])
+assert.throws(()=>core.scaleImport(metric,rpp),/25,000/)
+const source25 = {...rpp,instrumentConstant:25000}
+for (const [countMode,scale] of [['compensate',2],['unchanged',1],['historical',4]]) {
+  assert.deepEqual(core.scaleImport(metric,{...source25,countMode})[0],[3,-3,2,-2].map(x=>scale*x))
+}
 metric.header[11] = '12500'
 const zero = core.addImported(metric,{data:[[0,0,0,0],[0,0,0,0]]},'01012020','1200','base')
 const current = core.addImported(metric,{data:[[160,-140,210,-190],[0,0,0,0]]},'01022020','1200','second')
@@ -113,7 +117,9 @@ assert.deepEqual(reopened.surveys[0].data,survey.data)
 assert.equal(core.holeConst(reopened),12500)
 reopened.header[11]='25000'
 assert.equal(core.reviewSensitivity(reopened),true)
-assert.deepEqual(core.scaleImport(reopened,csv)[0],[100,-100,200,-200])
+assert.throws(()=>core.scaleImport(reopened,csv),/25,000/)
+assert.deepEqual(core.scaleImport(reopened,{...csv,countMode:'native'})[0],[10,-10,20,-20])
+assert.deepEqual(core.scaleImport(reopened,{...csv,countMode:'metric'})[0],[100,-100,200,-200])
 assert.equal(core.holeConst(reopened),25000)
 assert.equal(core.readRpp('INSTR CONST = 25000.0\n0.5 A0 2 B0 3\nA180 -2 B180 -3').instrumentConstant,25000)
 assert.throws(()=>core.readRstCsv(csvText.replace('Reading Units,meters','Reading Units,degrees')),/metric/)
@@ -156,4 +162,48 @@ const rotated = core.diffs(log,survey,{delta:core.plotBearing(0,90,'classic')})
 near(rotated[0][0],200)
 near(rotated[1][0],-100)
 console.log('Passed Classic regression, time boundaries, depth references and rotation conventions.')
+
+// Synthetic 3.72 desktop comparison. Values in mm at the ten actual stations.
+const twist=core.newMetricCsvLog({...csv,raw:Array(10).fill([])},'TEST')
+for (const active of [false,true]) {
+  const data=Array.from({length:10},(_,i)=>[500+50*i+(active?10*(i+1)+i%3:0),-500-50*i,active?230+i*i:250,-250])
+  core.addImported(twist,{data},active?'01022020':'01012020','1015','test')
+}
+twist.spiral=Array.from({length:10},(_,i)=>10*i)
+const spiralText=core.writeGtl(twist), back=core.readGtl(spiralText)
+assert.deepEqual(back.spiral,twist.spiral)
+assert.ok(back.scales)
+assert.equal(core.writeGtl(back),spiralText)
+const reference=[[1.206,1.106,.866,.510,.109,-.307,-.668,-.879,-.884,-.610],
+  [4.046,4.246,4.397,4.438,4.333,4.036,3.529,2.843,1.982,1.000]]
+for(const axis of [0,1]){
+  const cd=core.displacement(back,back.surveys[1],back.surveys[0],axis,{...core.newOpt(),spiral:true}).cum
+  assert.deepEqual(cd.map(x=>+x.toFixed(3)),reference[axis])
+  for(const factor of [1,2]){
+    const st=core.stats(core.checksum(back.surveys[1],axis).map(x=>x*factor))
+    const expected=factor===1?[[56,29],[9,27]]:[[112,58],[17,54]]
+    assert.deepEqual([Math.round(st.mean),Math.round(st.populationStd)],expected[axis])
+    assert.ok(st.std>st.populationStd)
+  }
+}
+back.spiral=null
+assert.equal(core.readGtl(core.writeGtl(back)).spiral,undefined)
+console.log('Passed spiral coordinates, trailer round-trip and native checksum summaries.')
+
+// Compare four stored faces at each depth using the same synthetic import patterns.
+const faces=twist.surveys[1].data
+const decimalFaces=faces.map((r,i)=>r.map((v,j)=>(v+(j%2?-1:1)*(i%2?.6:.2))/50000))
+const inputCsv={kind:'csv',raw:decimalFaces,interval:.5}
+const inputRpp={kind:'rpp',raw:faces,instrumentConstant:25000}
+assert.deepEqual(core.scaleImport(twist,inputRpp),faces)
+assert.deepEqual(core.scaleImport(twist,inputCsv),faces.map((r,i)=>r.map((v,j)=>v+(i%2?(j%2?-1:1):0))))
+const large={...twist,header:twist.header.slice()}
+large.header[11]='25000'
+assert.deepEqual(core.scaleImport(large,{...inputRpp,countMode:'compensate'}),faces.map(r=>r.map(v=>v*2)))
+assert.deepEqual(core.scaleImport(large,{...inputCsv,countMode:'native'}),[
+  [102,-100,46,-50],[114,-110,46,-50],[126,-120,47,-50],[138,-130,48,-50],
+  [150,-140,49,-50],[163,-150,51,-50],[174,-160,53,-50],[186,-170,56,-50],
+  [198,-180,59,-50],[210,-190,62,-50]
+])
+console.log('Passed 160 synthetic desktop import comparisons.')
 
