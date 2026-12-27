@@ -82,7 +82,7 @@ function framePanel(o) {
     const px = sx(t.v).toFixed(1);
     g += `<path d="M${px},${y}v${t.minor ? 3 : 5}M${px},${y + h}v-${t.minor ? 3 : 5}" stroke="#000" stroke-width="0.7"/>`;
     if (t.minor) continue;
-    lx += `<text x="${px}" y="${y - 7}" text-anchor="middle">${t.l}</text><text x="${px}" y="${y + h + 14}" text-anchor="middle">${t.l}</text>`;
+    lx += `<text x="${px}" y="${y - 7}" text-anchor="middle">${t.l}</text><text x="${px}" y="${y + h + 14}" text-anchor="middle">${t.bottom??t.l}</text>`;
   }
   for (const t of yt) {
     const py = sy(t.v).toFixed(1);
@@ -128,16 +128,26 @@ function stratOver(fp, st, left, one) {
   return g + '</g>';
 }
 /* GTILT's own drawings from the .gtl (lines and labels), shown on the cumulative displacement plots */
-function gdrawOver(fp, items, elev) {
-  const dep = y => (elev !== '' && isFinite(+elev) ? +elev - y : -y);
-  let g = `<g clip-path="url(#${fp.cid})" font-size="9" fill="#5b3a8c">`;
-  for (const d of items) {
-    const X1 = fp.sx(d.x1), Y1 = fp.sy(dep(d.y1)); if (!isFinite(X1) || !isFinite(Y1)) continue;
-    const isText = d.x2 === 0 && d.y2 === 0 && (d.text || '').trim();
-    if (isText) g += `<text x="${Math.min(fp.x+fp.w-3,Math.max(fp.x+3,X1))}" text-anchor="${X1>fp.x+fp.w/2?'end':'start'}" y="${Y1}" stroke="#fff" stroke-width="2.4" paint-order="stroke">${esc(d.text.trim())}</text>`;
-    else { g += `<line x1="${X1}" y1="${Y1}" x2="${fp.sx(d.x2)}" y2="${fp.sy(dep(d.y2))}" stroke="#5b3a8c" stroke-width="1"/>`; if ((d.text || '').trim()) g += `<text x="${X1 + 2}" y="${Y1 - 3}" stroke="#fff" stroke-width="2.4" paint-order="stroke">${esc(d.text.trim())}</text>`; }
+function gdrawOver(fp, items, elev, side, axis) {
+  // GTL X is a percentage of the panel width. Direction labels use page units.
+  const dep=y=>fp.sy((elev!=='' && Number.isFinite(+elev)?+elev:0)-y);
+  const x=v=>fp.x+fp.w*v/100;
+  let g='',notes='';
+  for(const d of items){
+    const p=d.placement||'', note=['A','B','X','Y'].includes(p);
+    if((p==='L'||p==='R')&&p!==side)continue;
+    if(note && (axis===0?!['A','X'].includes(p):!['B','Y'].includes(p)))continue;
+    const color=({15:'#0000ff'})[d.b]||'#111';
+    const size=d.a>0?Math.min(d.a,72)*PW/(11*72):10;
+    const label=(d.text||'').trim(),y=note?PH*(1-d.y1/2600):dep(d.y1);
+    const isText=label && d.x2===0 && d.y2===0;
+    if(!note&&!isText)g+=`<line x1="${x(d.x1)}" y1="${y}" x2="${x(d.x2)}" y2="${dep(d.y2)}" stroke="${color}" stroke-width=".65"/>`;
+    if(label){
+      const txt=`<text x="${x(d.x1)}" y="${y}" font-size="${size}" fill="${color}" text-anchor="${d.x1>=95?'end':'start'}">${esc(label)}</text>`;
+      if(note)notes+=txt;else g+=txt;
+    }
   }
-  return g + '</g>';
+  return `<g clip-path="url(#${fp.cid})">${g}</g>`+notes;
 }
 function userFull(P, kind, col) { const v = P.scales && P.scales[kind] && P.scales[kind][col]; return v > 0 ? v : null; }
 function fullScale(vals, user) { const f = user || niceFull(Math.max(...vals.map(a => Math.max(...a.map(Math.abs))))); return f; }
@@ -166,7 +176,10 @@ function profilePage(ctx) {
   const geo = one ? [{ x: 110, w: 640, which: lay === 'right' ? 'R' : 'L' }] : [{ x: 90, w: 243, which: 'L' }, { x: 545, w: 245, which: 'R' }];
   const top = 102, hgt = 418, sty = setStyles(n, P.colorMode, P.symbols, P.lw, P, sets);
   const axisLbl = P.elev && P.refElev !== '' && isFinite(+P.refElev) ? d => tnum(+(+P.refElev - d).toFixed(2)) : tnum;
-  const yt = da.ticks.map(v => ({ v, l: axisLbl(v) }));
+  const span=da.bot-da.top;
+  const spacing=span<=8?.5:span<=16?1:null;
+  const ticks=spacing?Array.from({length:Math.floor(da.bot/spacing)-Math.ceil(da.top/spacing)+1},(_,i)=>(Math.ceil(da.top/spacing)+i)*spacing):da.ticks;
+  const yt = ticks.map(v => ({v,l:!P.elev&&spacing===.5&&v?v.toFixed(1):axisLbl(v)}));
   let g = '';
   const names = { cd: ['Cumulative Displacement', 'Incremental Displacement'], ap: ['Absolute Position', 'Incremental Position'], res: ['Resultant Displacement', 'Azimuth of Displacement (deg)'] }[kind];
   const dirText = kind === 'res' ? '' : 'Direction  ' + 'AB'[col];
@@ -181,7 +194,7 @@ function profilePage(ctx) {
     sets.forEach((s, i) => { g += drawSeries(fp, { ...sty[i], last: i === n - 1 }, series[i], pts); });
       if (ctx.hoverSurvey) { const hi = sets.indexOf(ctx.hoverSurvey); if (hi >= 0) g += drawSeries(fp, { color:'#fff', width:6.5, marker:null }, series[hi], pts) + drawSeries(fp, { color:'#1f6feb', width:3.2, marker:null }, series[hi], pts); }
     if (P.strat) g += stratOver(fp, P.strat, left, one);
-    if (P.gdraw && P.gdraw.length && kind === 'cd' && (paired ? paired==='cd' : left)) g += gdrawOver(fp, P.gdraw, P.gElev);
+    if (P.gdraw && P.gdraw.length && kind !== 'res') g += gdrawOver(fp, P.gdraw, P.gElev, left?'L':'R',paired?(left?0:1):col);
     if (ctx.hilite !== undefined && ctx.hilite !== null && ctx.hilite !== -1) {
       const iv = holeInterval(h), hl = typeof ctx.hilite === 'number' ? [pts[ctx.hilite] - iv / 2, pts[ctx.hilite] + iv / 2] : [ctx.hilite.lo, ctx.hilite.hi], ya = fp.sy(hl[0]), yb = fp.sy(hl[1]);
       g += `<g clip-path="url(#${fp.cid})"><rect x="${fp.x}" y="${Math.min(ya, yb)}" width="${fp.w}" height="${Math.max(Math.abs(yb - ya), 2)}" fill="#ffd54a" fill-opacity="0.45" stroke="#e0a800" stroke-width="0.8"/></g>`;
@@ -216,7 +229,7 @@ function profilePage(ctx) {
   g += `<text x="${one ? 768 : 365}" y="${top + hgt - 32}" font-size="10">${esc(refTxt)}</text>`;
   if (!paired && P.skew !== '' && P.skew != null && isFinite(+P.skew)) g += `<text x="${one ? 768 : 365}" y="${top + hgt - 19}" font-size="10">${kind === 'res' ? 'Axes rotated: A = azimuth ' + (+P.skew) + '°' : 'Azimuth of ' + 'AB'[col] + ': ' + (((+P.skew + 90 * col) % 360 + 360) % 360) + '°'}</text>`;
   const corrected = sets.some(hasCorr);
-  g += textBlock(h, { ...P, footnote: P.siNote || (kind==='ap' ? (opt.corr ? 'Absolute position · zero shift and rotation enabled · calibration and depth corrections excluded' : 'Absolute position · zero shift and rotation off') : '') || (corrected ? '* Stored corrections (application depends on correction switches)' : '') }, top + hgt + 76);
+  g += textBlock(h, { ...P, footnote: P.siNote || (opt.native?'Classic comparison · Zero shift and rotation · Calibration and depth adjustment off':'') || (kind==='ap' ? (opt.corr ? 'Absolute position · zero shift and rotation enabled · calibration and depth corrections excluded' : 'Absolute position · zero shift and rotation off') : '') || (corrected ? '* Stored corrections (application depends on correction switches)' : '') }, top + hgt + 76);
   return pageWrap(g);
 }
 
@@ -245,7 +258,7 @@ const dateLbl = t => { const d = new Date(t); return `${d.getUTCDate()} ${MON[d.
 /* ctx: {hole, base, sets (dated), opt, col, kind:'dt'|'sst'|'rate', ranges, P:{colors, rateUnit, scales:{dty,dtx}}} */
 function timePage(ctx) {
   const { hole: h, base, opt, col, kind, ranges, P } = ctx, sets = dtSeries(ctx.sets);
-  const times = sets.map(dtStamp);
+  const times = sets.map(opt.native && P.rateDays==='prev'?classicStamp:dtStamp);
   const mono = !!P.timeMono;
     const pal = mono ? ['#111111', '#555555', '#888888'] : ['#d62728', '#1f77b4', '#2ca02c'], marks = ['sq', 'tu', 'dia'];
     const patterns = [null, '7 3', '2 3'];
@@ -267,10 +280,13 @@ function timePage(ctx) {
   const ux = P.scales && P.scales.dtx;
   let tl = times.length ? Math.min(...times) : Date.now() - 3e10, th = times.length ? Math.max(...times) : Date.now();
   if (ux && isFinite(ux[0])) tl = ux[0]; if (ux && isFinite(ux[1])) th = ux[1];
-  const spanT = Math.max(th - tl, 864e5), xd = ux && isFinite(ux[0]) && isFinite(ux[1]) ? [tl, th] : [tl - 0.02 * spanT, th + 0.04 * spanT];
-  const xT = timeTicks(xd[0], xd[1], 680);
+  const D=864e5, spanT=Math.max(th-tl,D),auto=!(ux && isFinite(ux[0]) && isFinite(ux[1]));
+  const xd=auto?[Math.floor(tl/D)*D, (Math.floor(th/D)+1)*D]:[tl,th];
+  const xT = auto && xd[1]-xd[0]<=7*D ? Array.from({length:(xd[1]-xd[0])/D+1},(_,i)=>({v:xd[0]+i*D,l:dateLbl(xd[0]+i*D)})) : timeTicks(xd[0],xd[1],680);
+  const origin=surveyWhen(base)?Math.floor(dtStamp(base)/D)*D:xd[0];
+  for(const tick of xT)tick.bottom=tnum((tick.v-origin)/D);
   const yT = niceTicks(y0, y1, 8).map(v => ({ v, l: tnum(v) }));
-  const top = 102, hgt = 418, x = 110, w = 680;
+  const top = 105, hgt = 418, x = 91, w = 698;
   const fp = framePanel({ x, y: top, w, h: hgt, xd, ydom: [y1, y0], yt: yT, xTicks: xT, xlab: '', axisId: 'dtx', depthId: 'dty', zeroLine: false });
   let g = fp.g;
   if (y0 < 0 && y1 > 0) g += `<line x1="${x}" x2="${x + w}" y1="${fp.sy(0)}" y2="${fp.sy(0)}" stroke="#bbb" stroke-width="0.7" stroke-dasharray="2 3"/>`;
@@ -293,10 +309,10 @@ function timePage(ctx) {
   const u = unit.split('|');
   g += `<text x="${x - 52}" y="${top + hgt / 2}" text-anchor="middle" font-size="10">${u[0]}</text><text x="${x - 52}" y="${top + hgt / 2 + 14}" text-anchor="middle" font-size="10">${u[1]}</text>`;
   const what = kind === 'dt' ? 'Displacements' : kind === 'sst' ? 'Shear strains' : `Rates (${P.rateDays === 'prev' ? 'previous reading' : +P.rateDays === 1 ? 'gTILT Classic 24 h' : P.rateDays + '-day lookback'})`;
-  g += `<text x="${x + w / 2}" y="72" text-anchor="middle" font-size="10.5">${col===2 ? 'Resultant displacement (A and B)' : what+' shown are in the '+'AB'[col]+' Direction'}</text>`;
-  series.forEach((s, j) => { const ly = top + 16 + j * 16; g += `<path d="M${x + 12},${ly}h22" stroke="${s.color}" stroke-width="1.4" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''}/>` + mark(s.marker, x + 23, ly, s.color, 3) + `<text x="${x + 42}" y="${ly + 3.5}" font-size="10.5">${s.r[0]}/${s.r[1]} m</text>`; });
-  g += `<text x="${x + w / 2}" y="${top + hgt + 40}" text-anchor="middle" font-size="12">${kind === 'dt' ? 'Displacement versus Time' : kind === 'sst' ? 'Shear Strain versus Time' : 'Rate of Displacement versus Time'}</text>`;
-  g += textBlock(h, { ...P, footnote: 'Baseline '+surveyShort(base)+' · '+(opt.corr?'Corrections on':'Corrections off')+' · Depth correction '+(opt.cmp?'on':'off')+' · Probe sensitivity '+holeConst(h) }, top + hgt + 76);
+  g += `<text x="${x + w / 2}" y="127" text-anchor="middle" font-size="10.5">${col===2 ? 'Resultant displacement (A and B)' : what+' shown are in the '+'AB'[col]+' Direction'}</text>`;
+  series.forEach((s, j) => { const ly = top + 74 + j * 24; g += `<path d="M${x + 12},${ly}h22" stroke="${s.color}" stroke-width="1.4" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''}/>` + mark(s.marker, x + 23, ly, s.color, 3) + `<text x="${x + 42}" y="${ly + 3.5}" font-size="10.5">${s.r[0]}/${s.r[1]} m</text>`; });
+  g += `<text x="${x + w / 2}" y="${top + hgt + 40}" text-anchor="middle" font-size="12">Days since ${dateLbl(origin)}</text>`;
+  g += textBlock(h, { ...P, footnote: 'Baseline '+surveyShort(base)+' · '+(opt.native?'Classic comparison · Calibration off':opt.corr?'Corrections on':'Corrections off')+' · Depth correction '+(opt.cmp?'on':'off')+' · Probe sensitivity '+holeConst(h) }, top + hgt + 76);
   return pageWrap(g);
 }
 
