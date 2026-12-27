@@ -410,7 +410,14 @@ function parseCorr(s) {
   for (const tok of txt.trim().split(/[\s,;]+/).filter(Boolean)) {
     const m = /^([A-Za-z_]+)=([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)$/.exec(tok);   // GTILT writes ZA=-5. (trailing point)
     const key = m ? m[1].toUpperCase().replace('CAL_', 'CAL') : '';
-    if (m && CORR_KEYS.includes(key)) c[key] = parseFloat(m[2]);
+    if (m && CORR_KEYS.includes(key)) {
+      // Native Cal_A / Cal_B are multipliers. Legacy openTILT CALA / CALB are deltas.
+      const v = Number(m[2]);
+      const native = /^Cal_[AB]$/i.test(m[1]);
+      // Early previews allowed a small signed adjustment even with an underscore.
+      if (native && Math.abs(v) < 0.5) c.ambiguousCal = true;
+      c[key] = native && Math.abs(v) >= 0.5 ? +(v - 1).toFixed(12) : v;
+    }
     else if (/^CM[PQ]!$/i.test(tok)) { c.cmp = true; c.cmpTok = tok.toUpperCase(); }   // keep GTILT's own token (CMP! or CMQ!) when written back
     else c.other.push(tok);
   }
@@ -423,11 +430,10 @@ function corrString(c) {
   const sg = v => (v < 0 ? '-' : '+');
   const rot = v => { let a = Math.abs(v).toFixed(6).replace(/0+$/, ''); const d = a.split('.')[1] || ''; if (d.length < 4) a = Math.abs(v).toFixed(4); return sg(v) + a.replace(/^0\./, '.'); };
   const zz = v => { const a = Math.abs(v); return sg(v) + (Number.isInteger(+a.toFixed(6)) ? Math.round(a) + '.' : trimNum(a).replace(/^0\./, '.')); };
-  const gn = v => trimNum(v).replace(/^(-?)0\./, '$1.');
   const NAME = { ROTA: 'RotA', ROTB: 'RotB', ZA: 'ZA', ZB: 'ZB' };
   const nz = v => +Math.abs(v).toFixed(6) > 0;   // values that round to nothing are not written (no "ZA=-0.")
   for (const k of ['ROTA', 'ROTB', 'ZA', 'ZB']) if (nz(c[k])) t.push(`${NAME[k]}=${k[0] === 'R' ? rot(c[k]) : zz(c[k])}`);
-  for (const k of ['CALA', 'CALB']) if (nz(c[k])) t.push(`${k}=${gn(c[k])}`);
+  for (const k of ['CALA', 'CALB']) if (nz(c[k])) t.push(`Cal_${k[3]}=${trimNum(1+c[k])}`);
   if (c.cmp) t.push(c.cmpTok || 'CMP!');
   return t.concat(c.other || []).join('   ');
 }
@@ -464,14 +470,17 @@ function depthPlan(s, iv) {
   if (!c.cmp || c.cmpTok === 'CMQ!') return null;
   const pts = patternOf(s), n = s.data.length;
   if (!pts || pts[pts.length-1][0] > n || !(iv > 0)) return null;
-  const offsets = s.data.map((_,i) => compressionAt(pts,i+1));
+  // In 3.72 a missing row 1 holds the first offset from row 2 to the first knot.
+  const explicit = Number(s.head[REMARK1].split(',')[0]) === 1;
+  const knots = explicit ? pts : pts.slice(1);
+  const offsets = s.data.map((_,i) => !i && !explicit ? 0 : compressionAt(knots,i+1));
   if (!offsets.every(Number.isFinite)) return null;
   const plan = offsets.map((offset,i) => {
     const pos = i - offset / iv;
     const strain = i ? (offset - offsets[i-1]) / iv : 0;
     return { offset, strain, pos: Math.max(0, Math.min(n-1,pos)), held: pos < 0 || pos > n-1 };
   });
-  return plan.every(p => Number.isFinite(p.pos) && Number.isFinite(p.strain) && p.strain < 1) ? plan : null;
+  return plan.every(p => Number.isFinite(p.pos) && Number.isFinite(p.strain)) ? plan : null;
 }
 const patternOf = s => parsePattern((s.head[REMARK1] || '').trim());
 function compressionAt(pts, r) {          // r = reading number from 1
@@ -576,7 +585,10 @@ function effRows(h, s, opt) {
       const n = rows.length, out = [];
       for (let i = 0; i < n; i++) {
         const pos = plan[i].pos, i0 = Math.floor(pos), i1 = Math.min(i0 + 1, n - 1), f = pos - i0;
-        out.push(rows[i0].map((v, j) => v + (rows[i1][j] - v) * f));
+        out.push(rows[i0].map((v, j) => {
+          const sample = v + (rows[i1][j] - v) * f;
+          return Math.sign(sample) * Math.round(Math.abs(sample) + 1e-10);
+        }));
       }
       rows = out;
     }
@@ -592,7 +604,8 @@ function diffs(h, s, opt) {
     let a = rows[i][0] - rows[i][1], b = rows[i][2] - rows[i][3];
     if (opt.corr) {
       a *= 1 + c.CALA; b *= 1 + c.CALB;
-      const a2 = a - c.ROTA * b, b2 = b - c.ROTB * a; a = a2; b = b2;
+      // Rotation couples the original differences, before zero shifts.
+      const a2 = a - c.ROTA * (b - c.ZB * (1+c.CALB)), b2 = b + c.ROTB * (a - c.ZA * (1+c.CALA)); a = a2; b = b2;
     }
     if (opt.spiral && h.spiral && h.spiral[i]) {
       const t = h.spiral[i] * Math.PI / 180, ct = Math.cos(t), st = Math.sin(t), a2 = a * ct - b * st, b2 = a * st + b * ct; a = a2; b = b2;
@@ -607,10 +620,7 @@ function cumFromBottom(inc) { const n = inc.length, cum = new Array(n); let run 
 function displacement(h, cur, base, col, opt) {
   opt = opt || newOpt();
   const k = holeK(h), dc = diffs(h, cur, opt)[col], db = diffs(h, base, opt)[col], n = dc.length, inc = new Array(n);
-  // Approximate longitudinal strain over the interval ending at each station.
-  const cp = opt?.cmp ? depthPlan(cur, holeInterval(h)) : null;
-  const bp = opt?.cmp ? depthPlan(base, holeInterval(h)) : null;
-  for (let i = 0; i < n; i++) inc[i] = (dc[i] - db[i] - db[i] * ((cp?.[i].strain || 0) - (bp?.[i].strain || 0))) * k;
+  for (let i = 0; i < n; i++) inc[i] = (dc[i] - db[i]) * k;
   const cum = cumFromBottom(inc);
   return { inc, cum, ix: inc.concat([0]), cx: cum.concat([0]) };
 }
