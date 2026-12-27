@@ -219,16 +219,16 @@ function timeTicks(lo, hi, wpx) {
   const span = (hi - lo) / 2.63e9, maxL = Math.max(2, Math.floor(wpx / 130));
   const step = [1, 2, 3, 6, 12, 24, 36, 60, 120, 240].find(s => span / s <= maxL) || 240, minor = step >= 24 ? 12 : step === 12 ? 3 : step === 6 || step === 3 || step === 2 ? 1 : 0;
   const out = [], seen = new Set();
-  const start = (m) => { const d = new Date(lo); d.setDate(1); d.setHours(0, 0, 0, 0); if (m >= 12) d.setMonth(0); else d.setMonth(Math.floor(d.getMonth() / m) * m); while (d.getTime() < lo - 1) d.setMonth(d.getMonth() + m); return d; };
-  for (const d = start(step); d.getTime() <= hi + 1; d.setMonth(d.getMonth() + step)) { out.push({ v: d.getTime(), l: dateLbl(d.getTime()) }); seen.add(d.getTime()); }
-  if (minor) for (const d = start(minor); d.getTime() <= hi + 1; d.setMonth(d.getMonth() + minor)) if (!seen.has(d.getTime())) out.push({ v: d.getTime(), l: '', minor: true });
+  const start = (m) => { const d = new Date(lo); d.setUTCDate(1); d.setUTCHours(0, 0, 0, 0); if (m >= 12) d.setUTCMonth(0); else d.setUTCMonth(Math.floor(d.getUTCMonth() / m) * m); while (d.getTime() < lo - 1) d.setUTCMonth(d.getUTCMonth() + m); return d; };
+  for (const d = start(step); d.getTime() <= hi + 1; d.setUTCMonth(d.getUTCMonth() + step)) { out.push({ v: d.getTime(), l: dateLbl(d.getTime()) }); seen.add(d.getTime()); }
+  if (minor) for (const d = start(minor); d.getTime() <= hi + 1; d.setUTCMonth(d.getUTCMonth() + minor)) if (!seen.has(d.getTime())) out.push({ v: d.getTime(), l: '', minor: true });
   return out;
 }
-const dateLbl = t => { const d = new Date(t); return `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`; };
+const dateLbl = t => { const d = new Date(t); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
 /* ctx: {hole, base, sets (dated), opt, col, kind:'dt'|'sst'|'rate', ranges, P:{colors, rateUnit, scales:{dty,dtx}}} */
 function timePage(ctx) {
-  const { hole: h, base, opt, col, kind, ranges, P } = ctx, sets = ctx.sets.filter(s => surveyWhen(s));
-  const times = sets.map(s => surveyWhen(s).getTime());
+  const { hole: h, base, opt, col, kind, ranges, P } = ctx, sets = dtSeries(ctx.sets);
+  const times = sets.map(dtStamp);
   const mono = !!P.timeMono;
     const pal = mono ? ['#111111', '#555555', '#888888'] : ['#d62728', '#1f77b4', '#2ca02c'], marks = ['sq', 'tu', 'dia'];
     const patterns = [null, '7 3', '2 3'];
