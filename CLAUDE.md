@@ -4,7 +4,7 @@
 
 ### P3.2 status — VDV import validated on two paired arrays and live
 
-**Approved:** the owner accepted a 0.01 mm difference for VDV imports and approved the merge on Dec 27, 2026. openTILT work continues in Claude.
+**Approved:** the owner accepted a 0.01 mm difference for VDV imports and approved the merge on Dec 27, 2026. Codex continues from here.
 
 **How the pairs were made:** with the owner's permission, the owner's installed Raw2Data 5.27.0 exported the VDV template from private copies. openTILT does no raw conversion. For array 1 the gTILT template was also re-exported and was byte-identical to the original reference export. For array 2 the VDV export was compared with the existing gTILT export.
 
@@ -37,6 +37,13 @@ Only one combination of unit, sign, order and axis matched each pair. Array 1 wa
 - After reopening a GTL without its project, coordinates are gone. Importing the other format can then hold frames with one-count differences as conflicts.
 - One held frame of array 1 sits at the 540 mm limit on its second flagged segment. Unrounded coordinates flag 57 frames there and both exports flag 56. The total stays at 245.
 - Folders kept under a VDV name can contain gTILT-template files. Judge files by structure.
+
+### Codex starts here
+
+1. Read `AGENTS.md`, then card #38 in the private command center. The card names the private folder that holds the paired exports, a start note and a repeatable check.
+2. Work from a fresh clone of main. Older local copies predate the VDV import.
+3. Run the three Node suites. Then run the private check and confirm 920 accepted and 245 held before changing import code.
+4. Start with P3.3 below. Ask the owner before controlling the computer or running Raw2Data. Nothing is half finished in this repository.
 
 ### Next steps
 
@@ -105,7 +112,7 @@ For P3.2, verify record counts, time zones, segment order, depth datum, fixed en
 
 As an optional read-only test, compare the same VDV file with existing results from a third-party viewer if available. Check preprocessing, averaging and re-zeroing before interpreting any discrepancy. Treat differences as review items. Change shared calculations only when independent evidence supports the change. Keep project details and third-party outputs private. No platform-specific integration, uploads or synchronization are planned.
 
-## Claude handoff for P3.2
+## P3.2 working rules, kept for later phases
 
 Start from the P3.1D code checkpoint `4133a8a` or newer main. Review intervening changes before editing. Run both Node suites first. Keep the existing Classic mapping, SI clock and geometry guard unchanged. Do not run raw conversion.
 
