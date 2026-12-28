@@ -589,6 +589,40 @@ function atlasPlan(h,p,name,mode,baseline) {
   fresh.sort((a,b)=>p.datasets[a].stamp.localeCompare(p.datasets[b].stamp));
   return {fresh,duplicates,conflicts,countOnly,faceChanges,ambiguous,rounding:atlasRounding(pairs,baseline)};
 }
+// Slice only eligible, previously unseen surveys. Reviews stay independent
+// of the selection. Compare source clocks in UTC to avoid local DST shifts.
+function atlasSelection(h,p,plan,mode='all',from='',to='') {
+  if(from && to && from>to) throw Error('Start date must precede or equal end date.');
+  let cutoff=-Infinity;
+  const days=new Set();
+  for(const s of h?.surveys||[]) {
+    if(!surveyWhen(s))continue;
+    const t=dtStamp(s);
+    if(!Number.isFinite(t))continue;
+    cutoff=Math.max(cutoff,t);
+    days.add(new Date(t).toISOString().slice(0,10));
+  }
+  const stamp=i=>p.datasets[i].stamp;
+  const later=i=>Date.parse(stamp(i).replace(' ','T')+'Z')>cutoff;
+  const candidates=plan.fresh.filter(i=>{
+    const day=stamp(i).slice(0,10);
+    return (!from||day>=from)&&(!to||day<=to);
+  });
+  let indices=candidates;
+  if(mode==='append') indices=candidates.filter(later);
+  else if(mode==='latest') indices=candidates.slice(-1);
+  else if(mode==='day') indices=candidates.filter(i=>{
+    const day=stamp(i).slice(0,10);
+    if(days.has(day))return false;
+    days.add(day);
+    return true;
+  });
+  else if(mode!=='all') throw Error('Unknown survey selection.');
+  const newer=indices.filter(later).length;
+  return {indices,newer,backfill:indices.length-newer,omitted:plan.fresh.length-indices.length,
+    first:indices.length?stamp(indices[0]):'',last:indices.length?stamp(indices.at(-1)):'',
+    cutoff:Number.isFinite(cutoff)?new Date(cutoff).toISOString().slice(0,19).replace('T',' '):''};
+}
 function atlasPending(h,p,name,plan) {
   const conflicts=new Set(plan.conflicts);
   const geometry=new Map();
@@ -890,7 +924,7 @@ function zipStore(files) {
   const end = Uint8Array.from([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(cs), ...u32(off), 0, 0]);
   const all = [...parts, ...cen, end]; let tot = 0; for (const a of all) tot += a.length; const out = new Uint8Array(tot); let p = 0; for (const a of all) { out.set(a, p); p += a.length; } return out;
 }
-if (typeof module !== 'undefined') module.exports = { atlasEvidence, atlasSidecars, atlasPlan, atlasFaces, atlasLog, atlasProfile, applyAtlas, atlasTime, atlas500, newMetricCsvLog, reviewSensitivity, parseStrat, gdrawLine, surveyTime, normId, fileStem, saaSerialOf, matchField, hasStamp, zipStore, crc32, readGtl, writeGtl, readRpp, readRstCsv, addImported, scaleImport, importSources, holeN, holeConst, holeInterval, holeOffset, holeName, holeSite, holeK, surveyLabel, surveyShort, surveyWhen, bytesToText, textToBytes, parseAtlas3, saaToReadings, saaStamp, newHoleFromSaa, looksLikeAtlas3, looksLikeRawSaa, SAA_C_DEFAULT, parseCorr, corrString, setCorr, hasCorr, parsePattern, patternOf, compressionAt, averageSurveys, sortSurveys, combineHoles, parseTrailer, CORR_FIELD, REMARK1 };
+if (typeof module !== 'undefined') module.exports = { atlasEvidence, atlasSidecars, atlasSelection, atlasPlan, atlasFaces, atlasLog, atlasProfile, applyAtlas, atlasTime, atlas500, newMetricCsvLog, reviewSensitivity, parseStrat, gdrawLine, surveyTime, normId, fileStem, saaSerialOf, matchField, hasStamp, zipStore, crc32, readGtl, writeGtl, readRpp, readRstCsv, addImported, scaleImport, importSources, holeN, holeConst, holeInterval, holeOffset, holeName, holeSite, holeK, surveyLabel, surveyShort, surveyWhen, bytesToText, textToBytes, parseAtlas3, saaToReadings, saaStamp, newHoleFromSaa, looksLikeAtlas3, looksLikeRawSaa, SAA_C_DEFAULT, parseCorr, corrString, setCorr, hasCorr, parsePattern, patternOf, compressionAt, averageSurveys, sortSurveys, combineHoles, parseTrailer, CORR_FIELD, REMARK1 };
 
 /* ===================== CALCULATIONS (GTILT conventions) ===================== */
 const newOpt = () => ({ corr: true, cmp: true, spiral: false, delta: 0 });   // delta = skew: rotation of the plot axes (deg) from the A0 groove

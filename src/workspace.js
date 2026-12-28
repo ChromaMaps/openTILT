@@ -1923,16 +1923,36 @@ if (typeof document !== 'undefined') (function () {
       if (modal.classList.contains('show')) { modal.classList.remove('mini'); modal.querySelector('.dlg').classList.remove('saa-min'); $('saaMin').textContent = '_'; notify(`Finish or cancel the open SAA selection before importing ${name}.`); resolve(null); return; }
       const ok = ds.map((d, i) => d.ok ? i : -1).filter(i => i >= 0).sort((a, b) => ds[a].stamp < ds[b].stamp ? -1 : ds[a].stamp > ds[b].stamp ? 1 : a - b);   // time order, so Latest / day / week / every nth work on unsorted files
       let sel = new Set(ok);
+      $('saaProject').checked=false;
       const okSt = (ok.length ? ok.map(i => ds[i].stamp) : ds.map(d=>d.stamp)).sort();
       $('saaInfo').textContent=name+' · '+atlasSummary(Pp)+' · '+(Pp.npoints-1)+' segments. Review held frames before reporting. Only readable frames enter plots. Save a project for full precision.';
       $('saaL').value=Pp.segMm; $('saaL').readOnly=true;
       $('saaOrder').innerHTML=atlasOptions(Pp);
       $('saaAudit').onclick=()=>atlasAudit(Pp);
       $('saaFrom').value = okSt[0].slice(0, 10); $('saaTo').value = okSt[okSt.length - 1].slice(0, 10);
-      const count = () => { $('saaCount').textContent = `${sel.size} of ${Pp.nOk} selected`; };
-      list.innerHTML = ds.map((d, i) => `<div class="row${d.ok ? '' : ' bad'}"><input type="checkbox" data-i="${i}" id="sq${i}" ${d.ok ? 'checked' : 'disabled'}><label for="sq${i}">${i + 1}. ${esc(d.stamp)}${d.ok ? '' : ' – ' + esc(d.why) + ' (skipped)'}</label></div>`).join('');
-      const boxes = list.querySelectorAll('input');
-      const apply = () => { boxes.forEach((b, i) => { b.checked = sel.has(i); }); count(); };
+      const count = () => {
+        const selected=ok.filter(i=>sel.has(i));
+        $('saaCount').textContent = sel.size+' of '+Pp.nOk+' selected';
+        $('saaSpan').textContent = selected.length ? 'Initial baseline '+ds[selected[0]].stamp+
+          ' · Last survey '+ds[selected.at(-1)].stamp+' · '+(ds.length-Pp.nOk)+' held for review. Save as .opentilt to retain coordinates and seconds.' : 'No surveys selected.';
+      };
+      const size=ds.length>1500?250:ds.length;
+      let offset=0;
+      $('saaPages').hidden=ds.length<=size;
+      const page=()=>{
+        $('saaPrev').disabled=offset===0;
+        $('saaNext').disabled=offset+size>=ds.length;
+        $('saaPage').textContent=(offset+1)+'–'+Math.min(ds.length,offset+size)+' of '+ds.length;
+        list.innerHTML=ds.slice(offset,offset+size).map((d,j)=>{
+          const i=offset+j;
+          return `<div class="row${d.ok ? '' : ' bad'}"><input type="checkbox" data-i="${i}" id="sq${i}" ${d.ok ? (sel.has(i)?'checked':'') : 'disabled'}><label for="sq${i}">${i+1}. ${esc(d.stamp)}${d.ok?'':' - '+esc(d.why)+' (skipped)'}</label></div>`;
+        }).join('');
+        list.scrollTop=0;
+      };
+      $('saaPrev').onclick=()=>{offset-=size;page();};
+      $('saaNext').onclick=()=>{offset+=size;page();};
+      page();
+      const apply = () => { list.querySelectorAll('input').forEach(b=>{b.checked=sel.has(+b.dataset.i);}); count(); };
       list.onchange = e => { const i = +e.target.dataset.i; e.target.checked ? sel.add(i) : sel.delete(i); count(); };
       const firstOf = keyFn => { const seen = new Set(), out = []; for (const i of ok) { const k = keyFn(ds[i]); if (!seen.has(k)) { seen.add(k); out.push(i); } } return new Set(out); };
       const quick = {
@@ -1955,7 +1975,7 @@ if (typeof document !== 'undefined') (function () {
         const idx = [...sel].sort((a, b) => ds[a].stamp < ds[b].stamp ? -1 : ds[a].stamp > ds[b].stamp ? 1 : a - b);
         const mode=$('saaOrder').value;
         if(!mode){notify('Choose an orientation first.');return;}
-        close({idx,mode});
+        close({idx,mode,save:$('saaProject').checked});
       };
       count(); modal.classList.add('show'); modal.querySelector('.dlg').focus();
     });
@@ -2018,7 +2038,7 @@ if (typeof document !== 'undefined') (function () {
     const plan=atlasPlan(target,p,name,mode);
     const added=applyAtlas(target,p,name,mode,choice.idx);
     if(created&&added.length)addLog(target,fileStem(name)+'.gtl',false);
-    return {added,created,notes:[atlasSummary(p),plan.duplicates.length+' already present · '+plan.conflicts.length+' conflicting or minute-only matches skipped. Save project for XYZ, seconds and review data.']};
+    return {added,created,save:choice.save,notes:[atlasSummary(p),plan.duplicates.length+' already present · '+plan.conflicts.length+' conflicting or minute-only matches skipped. Save project for XYZ, seconds and review data.']};
   }
 
   /* ---------- field-file intake: match each new .rpp / .csv / SAA .dat to its borehole, check, update all logs ---------- */
@@ -2049,27 +2069,22 @@ if (typeof document !== 'undefined') (function () {
         it.t = 'skip'; it.auto = false; it.csvPreferred = true;
       }
     }
-    let saaMode = 'all';
+    let saaMode = 'all', saaFrom='', saaTo='';
     const tgt = it => (/^\d+$/.test(it.t) ? logs[+it.t] : null);
     const saaPlan=it=>atlasPlan(tgt(it)?.hole,it.Pp,it.name,it.mode,tgt(it)?.base?.atlas?.stamp);
-    const newDs=it=>{
-      let ok=saaPlan(it).fresh;
-      if(saaMode==='latest')return ok.slice(-1);
-      if(saaMode==='day'){
-        const days=new Set((tgt(it)?.hole.surveys||[]).map(s=>s.head[0].trim()));
-        ok=ok.filter(i=>{const k=saaStamp(it.Pp.datasets[i]).date;if(days.has(k))return false;days.add(k);return true;});
-      }
-      return ok;
-    };
+    const selection=(it,plan)=>atlasSelection(tgt(it)?.hole,it.Pp,plan,saaMode,saaFrom,saaTo);
 
-    const status = it => {
+        const status = it => {
       if(it.kind==='saa' && it.t!=='skip'){
         if(it.t==='new' && logs.some(l=>l.fileName===fileStem(it.name)+'.gtl'))return ['Select the open log for this file','warn',false];
         try {
-          const plan=saaPlan(it), k=newDs(it).length, target=tgt(it)?.hole;
+          const plan=saaPlan(it), slice=selection(it,plan), k=slice.indices.length, target=tgt(it)?.hole;
           const pending=target?atlasPending(target,it.Pp,it.name,plan).length:0;
           const round=plan.rounding;
           const details=[
+            slice.cutoff?'Stored through '+slice.cutoff+'. '+slice.newer+' later, '+slice.backfill+' backfill. Baseline retained.':'',
+            k?'Selected '+slice.first+' to '+slice.last+'.':'',
+            slice.omitted?slice.omitted+' new outside selection.':'',
             pending?pending+(pending===1?' new review record.':' new review records.')+' Apply to retain in project.':'',
             plan.countOnly.size?plan.countOnly.size+' GTL-only conflicts within one count. Reopen the original project.':'',
             round?'Classic comparison of '+round.count+' overlapping surveys from '+round.baseline+(round.fallback?' (first shared survey)':' (selected baseline)')+'. Peak A/B or resultant difference '+round.peak.toFixed(5)+' mm. '+round.flags.size+' above 0.01 mm. Largest A/B difference across all shared baselines '+round.span.toFixed(3)+' mm.':'',
@@ -2114,7 +2129,9 @@ if (typeof document !== 'undefined') (function () {
     const rowHtml = (it, k) => `<tr data-k="${k}"><td>${esc(it.name)}</td><td>${it.kind.toUpperCase()}${it.holeId ? ' · ' + esc(it.holeId) : ''}</td><td><select data-sel>${optsHtml(it)}</select>${it.imp ? countSelect(it.imp) : ''}</td><td>${it.kind === 'saa' ? `<span class="hint">${esc(atlasSummary(it.Pp))}</span><select data-map>${atlasOptions(it.Pp)}</select><button data-audit>Review CSV</button><span></span>` : `<input class="dt" data-dt value="${esc(it.dt)}">`}</td><td data-st></td></tr>`;
     const hasSaa = items.some(i => i.kind === 'saa');
     const d = dialog('Update logs from field files', `<div class="info">${items.length} file(s) read, ${logs.length} log(s) open. Each file was matched to a borehole by the hole ID inside it, its file name, an SAA serial number, or a mapping you confirmed earlier. Check the table, fix anything wrong, then press Apply. Your original files are not changed; updated logs are saved afterwards.</div>
-      ${hasSaa ? `<div class="quick" style="margin:6px 0">SAA files with many datasets: <select id="ik_mode" data-def="${saaMode}"><option value="all">import every new dataset</option><option value="day">one per day</option><option value="latest">latest only</option></select></div>` : ''}
+      ${hasSaa ? `<div class="quick" style="margin:6px 0">SAA files with many datasets: <select id="ik_mode" data-def="${saaMode}"><option value="all">import every new dataset</option><option value="append">only after last stored survey</option><option value="day">one per day</option><option value="latest">latest only</option></select>
+        <label>From <input type="date" id="ik_from"></label> <label>Through <input type="date" id="ik_to"></label>
+        <small>Dates include both days. Holds and conflicts are retained for the whole file.</small></div>` : ''}
       <table class="sumtbl intk"><tr><th>File</th><th>Type · ID in file</th><th>Borehole</th><th>Date / time</th><th>Status</th></tr>${items.map(rowHtml).join('')}</table>`,
       [{ label: 'Apply', primary: true, onclick: dlg => { apply(dlg); return false; } }, { label: 'Cancel' }], { wide: true });
     const refresh = () => { d.qa('tr[data-k]').forEach(tr => { const it = items[+tr.dataset.k], [txt, cls, ok] = status(it); it.ok = ok; tr.querySelector('[data-sel]').value = it.t;
@@ -2127,6 +2144,10 @@ if (typeof document !== 'undefined') (function () {
       }
       const c = tr.querySelector('[data-st]'); c.textContent = txt; c.className = 'st-' + cls; }); const n = items.filter(i => i.ok).length; d.say(`${n} of ${items.length} file(s) will be applied.`); };
     d.qa('tr[data-k]').forEach(tr => { const it = items[+tr.dataset.k]; tr.querySelector('[data-sel]').onchange = e => { it.t = e.target.value; it.auto = false; if(it.imp) delete it.imp.countMode; refresh(); }; const di = tr.querySelector('[data-dt]'); if (di) di.oninput = e => { it.dt = e.target.value; refresh(); }; });
+    if(hasSaa) {
+      d.q('#ik_from').onchange=e=>{saaFrom=e.target.value;refresh();};
+      d.q('#ik_to').onchange=e=>{saaTo=e.target.value;refresh();};
+    }
     const mm = d.q('#ik_mode'); if (mm) mm.value = saaMode; if (mm) mm.onchange = () => { saaMode = mm.value; refresh(); };
     refresh();
     function apply(dlg) {
@@ -2140,7 +2161,9 @@ if (typeof document !== 'undefined') (function () {
       const incoming=new Map();
       for(const it of todo.filter(x=>x.kind==='saa')) {
         const id=it.t==='new'?'new:'+fileStem(it.name):it.t;
-        for(const index of newDs(it)){
+        // Freeze append cutoffs before any file in the batch modifies a log.
+        it.chosen=selection(it,saaPlan(it)).indices;
+        for(const index of it.chosen){
           const row=it.Pp.datasets[index], key=id+'|'+row.stamp, prior=incoming.get(key);
           if(prior && (prior.mode!==it.mode || !sameAtlas(prior.row,row))){
             dlg.say('Conflicting array files at '+row.stamp+'. Select one source before applying.');
@@ -2161,7 +2184,7 @@ if (typeof document !== 'undefined') (function () {
           if (!made && !before.has(L)) before.set(L, { hole: cl(L.hole), base: L.hole.surveys.indexOf(L.base), checked: L.hole.surveys.map((x, i) => (L.checked.has(x) ? i : -1)).filter(i => i >= 0), dirty: L.dirty });
           const added = [], oldReviews=L.hole.atlasReview?.length||0;
           if (it.kind === 'saa') {
-            const idx=newDs(it);
+            const idx=saaMode==='day'?selection(it,saaPlan(it)).indices:it.chosen;
             added.push(...applyAtlas(L.hole,it.Pp,it.name,it.mode,idx));
             if(it.Pp.nOk!==it.Pp.datasets.length)errs.push(atlasSummary(it.Pp));
 
@@ -2199,6 +2222,7 @@ if (typeof document !== 'undefined') (function () {
       ${errs.length ? `<div class="badc" style="margin-top:6px">${errs.map(esc).join('<br>')}</div>` : ''}`;
     const nameOf = L => (/\.gtl$/i.test(L.fileName) ? L.fileName : L.fileName + '.gtl'), bytesOf = L => textToBytes(gtlText(L.hole, L.base, L.view)), clean = () => { recs.forEach(r => { r.L.dirty = !!r.L.hole.atlasMode; }); stash(); dirty = li >= 0 ? logs[li].dirty : false; renderTabs(); status(); };
     const dd = dialog('Update complete', body, [
+      ...(recs.some(r=>isSaaHole(r.L.hole)) ? [{label:'Save project (.opentilt)',onclick:()=>{saveProject();return false;}}] : []),
       { label: 'Save updated .gtl files (ZIP)', onclick: () => { stash(); const z = zipStore(recs.map(r => ({ name: nameOf(r.L), bytes: bytesOf(r.L) }))); download('openTILT_updated_logs_' + new Date().toISOString().slice(0, 10) + '.zip', z, 'application/zip'); clean(); dd.say('ZIP downloaded: unzip it over your logs folder.'); return false; } },
       { label: 'Undo this update', onclick: () => { undoBatch(dd); return false; } },
       { label: 'Update report (CSV)', onclick: () => { download('openTILT_update_report.csv', ['Borehole,New readings,Files,Latest,QA,Candidate zone,Net mm,Recent rate mm/yr'].concat(rows.map(x => { const S = x.S, m = S && S.main, r90 = m && (m.rates[90] || m.rates.long); return [holeName(x.L.hole), x.r.n, x.r.files.join(' + '), S ? surveyShort(S.latest) : '', S ? S.qa.label : '', S && S.zone ? f1v(S.zone.lo) + '-' + f1v(S.zone.hi) + ' m' : '', m ? f1v(m.net) : '', r90 ? f1v(r90.rate) : ''].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(','); })).join('\n'), 'text/csv'); return false; } },
@@ -2207,12 +2231,13 @@ if (typeof document !== 'undefined') (function () {
     if (errs.length) banner(errs);
   }
   async function importFiles(files) {
+    let saveAfterImport=false;
     const added = [], notes = [];
     for (const f of files) {
       if(atlasSidecars.includes(f.name.toLowerCase()))continue;
       try {
         const text = bytesToText(new Uint8Array(await f.arrayBuffer())), lower = f.name.toLowerCase();
-        if (looksLikeVdv(text) || looksLikeRawSaa(text) || looksLikeAtlas3(text)) { const r = await importSaa(text, f.name,files); if (r) { added.push(...r.added); notes.push(...r.notes); } continue; }
+        if (looksLikeVdv(text) || looksLikeRawSaa(text) || looksLikeAtlas3(text)) { const r = await importSaa(text, f.name,files); if (r) { added.push(...r.added); notes.push(...r.notes); if(r.save&&r.added.length)saveAfterImport=true; } continue; }
         if (lower.endsWith('.dat') || lower.endsWith('.txt')) throw new Error('Not a recognised SAA file. openTILT reads processed Measurand gTILT-template and VDV-template .dat files.');
         const imp = lower.endsWith('.rpp') ? readRpp(text) : readRstCsv(text);
         if (!hole) { notes.push(`${f.name} is an RST field file${imp.holeId ? ` for hole ${imp.holeId}` : ''}. Open that hole's .gtl log first, then add the file with Open / Update. (SAA .dat files can be imported without a log.)`); continue; }
@@ -2237,6 +2262,7 @@ if (typeof document !== 'undefined') (function () {
       notes.unshift(`Imported ${added.length} set(s); ${selected().length} of ${hole.surveys.length} are ticked for plotting. Save a project to retain full SAAV timestamps and coordinates.`);
     }
     banner(notes);
+    if(saveAfterImport)saveProject();
   }
   async function openFile(f,quiet) {
     const text=bytesToText(new Uint8Array(await f.arrayBuffer()));

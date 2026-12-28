@@ -1,5 +1,13 @@
 # openTILT handoff and SAAV roadmap
 
+### P3.3D / P3.4A–B FAR preview
+
+Physical NEAR is pending by owner decision. The software reversal check alone does not verify a field installation. Keep raw conversion, mapping changes and geometry overrides out of this work. Three fresh native tables still used latest increment. The manufacturer's worked example matched 18 of 19 lookback rates with inferred clock ticks. Native 24-hour parity is open. Of the 72 remaining latest-increment differences after clock simulation, 53 were daily resultants and 19 were short intervals.
+
+Single-file creation shows the proposed baseline and last selection, with optional project download. Above 1,500 records, pages contain 250 rows and selection spans the whole history. For updates, all unseen surveys remains the default. Append uses the latest stored survey before the batch. Inclusive dates filter new surveys only. Review records are retained for the entire input. Save the project after updates to preserve XYZ and holds. GTL-only one-count conflicts still require the original project. Multi-array VDV settings remain blocked pending separate verification.
+
+Offline checks covered a synthetic 5,000-record picker and a private FAR project with one initial survey, 918 later surveys and one backfill. Saving and reopening preserved the baseline and all 245 holds. Repeat import found 920 duplicates. Test the preview before deployment. Large multi-array settings, physical NEAR and native lookback remain separate follow-ups.
+
 ### P3.3A–C comparison preview
 
 For confirmed 500 mm arrays, Compare with GTILT output now shows a second rate estimate for explicit latest-increment and 24-hour tables. It truncates to GTL minutes and simulates Single days since 1980. The source clock, blank rates and strict review flags remain intact. Across six native latest-increment tables, 119 of 191 differing zone rates agreed under this clock, counting matching blanks. The remaining 72 require review. Independent 24-hour arithmetic passed 21,294 checks including 270 regressions. The installed program continued to export latest increment. Confirm the basis in the output before treating a new export as native 24-hour evidence.

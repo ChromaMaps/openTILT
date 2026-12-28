@@ -663,13 +663,15 @@ aside.left .pnl { border-color:var(--tb-border); box-shadow:none; }
   <div class="quick">
     <span>From</span><input type="date" id="saaFrom"><span>to</span><input type="date" id="saaTo"><button data-q="range">Select range</button>
   </div>
+  <div class="info" id="saaSpan" aria-live="polite"></div>
+  <div id="saaPages" hidden><button id="saaPrev">Previous</button> <span id="saaPage"></span> <button id="saaNext">Next</button> · Selection applies across pages</div>
   <div class="scroll" id="saaList"></div>
   <div class="opts">
     <label>Segment length (mm) <input type="text" id="saaL"></label>
     <label>Mapping
       <select id="saaOrder"><option value="base">base of the string (only if confirmed)</option><option value="top">top of the string (SAAV coordinate origin)</option></select></label>
   </div>
-  <div class="foot"><span id="saaCount"></span><button id="saaAudit">Review CSV</button><button id="saaCancel">Cancel</button><button class="primary" id="saaOk">Import</button></div>
+  <div class="foot"><span id="saaCount"></span><label><input type="checkbox" id="saaProject"> Save .opentilt on import</label><button id="saaAudit">Review CSV</button><button id="saaCancel">Cancel</button><button class="primary" id="saaOk">Import</button></div>
 </div></div>
 
 <script src="src/core.js"></script>

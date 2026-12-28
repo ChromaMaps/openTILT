@@ -198,6 +198,10 @@ function vdvSettings(v, name, infos) {
   if (!/\(_dXdYZ_metr_allXallYallZ_/.test(banner)) fail('this is not the metric VDV template. Export again with the VDV template and metric units.');
   if (v.variants.length || v.vertices[0] !== 1 || v.other.length !== 2 || Object.values(v.decimals).some(n => n > 5)) fail('the columns differ from the tested VDV template.');
   const texts = [...new Set(infos.filter(t => t.split(/\r?\n/).some(l => l.trim() === 'SAA Sernums: ' + serial) && t.includes('_dXdYZ_metr_allXallYallZ_')))];
+  if (!texts.length && infos.some(t=>t.split(/\r?\n/).some(line=>{
+    const ids=/^SAA Sernums:\s*(.+)/.exec(line.trim())?.[1].split(/[,\s]+/);
+    return ids?.length>1 && ids.includes(serial);
+  }))) fail('these settings cover multiple arrays. Export this array separately with its own saa_export_info.txt.');
   if (!texts.length) fail('add the saa_export_info.txt from the same VDV export. It states the reference end, installation and azimuth.');
   if (texts.length > 1) fail('more than one saa_export_info.txt matches this array. Import one export at a time.');
   if(v.header[0]!=='TIMESTAMP'||v.header[1]!=='RECORD'||v.afterHeader.length) fail('unexpected header or rows before the first record.');
