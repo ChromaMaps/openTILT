@@ -1,28 +1,46 @@
 # openTILT handoff and SAAV roadmap
 
-**Checkpoint — P3.1D preview.** Plot and table checks cover processed Atlas_3, vertical FAR, zero azimuth offset and 500 mm segments. P3.2 is in progress and blocked on a confirmed VDV export. See the P3.2 status below. Physical NEAR, rotation and general engineering acceptance remain open. No raw conversion.
+**Checkpoint — P3.1D preview.** Plot and table checks cover processed Atlas_3, vertical FAR, zero azimuth offset and 500 mm segments. P3.2 VDV import is ready for owner review. See the P3.2 status below. Physical NEAR, rotation and general engineering acceptance remain open. No raw conversion.
 
-### P3.2 status — reader and pair checker ready, no VDV evidence yet
+### P3.2 status — VDV import validated on two paired arrays, waiting for owner review
 
-**Blocked on:** a processed VDV-template export paired with the processed gTILT-template export of the same history and settings. A content search of the owner's reference folders found none. Files kept under a VDV folder name are headerless absolute XYZ with segment length and reference columns, which is the gTILT-template layout. Judge files by structure, not by folder name.
+**Branch:** `p3.2-vdv-scaffold`. It changes the live app, so merge to main only after the owner has tried it.
 
-**What Measurand documents:** VDV exports require a header and expect "diff (XY), Z". The named columns are `Sensor_dX_###` and `Sensor_dY_###` (vertex relative to the previous vertex) and `Sensor_Z_###` (vertex position). Units, signs, vertex order, rows around the header, adjustment tags and printed decimals are still unconfirmed for the VDV template.
+**How the pairs were made:** with the owner's permission, the owner's installed Raw2Data 5.27.0 exported the VDV template from private copies. openTILT does no raw conversion. For array 1 the gTILT template was also re-exported and was byte-identical to the original reference export. For array 2 the VDV export was compared with the existing gTILT export.
 
-**Added, not connected to the app:**
-- `src/vdv.js` reads columns by name, keeps the source text of every value and holds missing, short, duplicate and conflicting records. It never scales, re-signs or fills. `index.html` does not load it.
-- `tools/compare-vdv.mjs` compares a pair before rounding. Without `--map` it lists how each unit, sign, order and axis interpretation scores and chooses none. With `--map` it reports unmatched, repeated and held times, the top, middle and bottom grid, and every value outside printed precision. It refuses to write results inside the repository.
-- `tests/vdv.js` is synthetic. The layout around the documented column names is invented, so a pass does not show that a real VDV export will read correctly.
+**VDV template layout:** line 1 is a TOACI1 banner holding the format notation and `(corr: )` adjustment tags. Line 2 is the header. Columns are TIMESTAMP, RECORD, all `Sensor_dX_###`, all `Sensor_dY_###`, then all `Sensor_Z_###`. Steps are in mm and Z in m, with five decimals. Vertex 1 is the reference end and is zero. The file does not state the reference end, installation, azimuth or segment length.
 
-**Checks at this checkpoint:** the existing Node suites pass and application files are unchanged from `51dabbf`. The private P3.1D checks reproduced 24 displacements, 18 rates and the published coordinate limits, with 920 frames accepted and 245 held. A synthetic array import ran in Chromium from a local file with networking disabled.
+| Paired check | Array 1 | Array 2 |
+| --- | --- | --- |
+| Segments, adjustment | 48, cyclical | 58, none |
+| Frames matched, unmatched, repeated | 1165, 0, 0 | 1184, 0, 0 |
+| dX and dY values within printed precision | 111,840 of 111,840 | 137,344 of 137,344 |
+| Largest dX or dY difference | 0.00001 mm | 0.00001 mm |
+| Z values identical | 57,085 | 69,856 |
+| Accepted and held, same frames in both formats | 920 and 245 | 1184 and 0 |
+| Classic net counts that differ by one | 67 of 88,320 | 115 of 137,344 |
+| Largest cumulative displacement difference | 0.01 mm | 0.01 mm |
 
-**Findings to carry forward:**
-- One held frame sits at the 540 mm limit on its second flagged segment. Unrounded coordinates flag 57 frames there and the five-decimal export flags 56. The total stays at 245 because another segment fails in all of them. A VDV export with other decimals can flag segments differently. The checker lists such differences and never releases a hold.
-- Classic counts depend on float32 absolute coordinates. Rebuilding those from rounded dX and dY changed some net counts by one in a private simulation, 67 of 88,320 at five decimals and 4,505 at three. Exact native faces from VDV alone should not be promised. Decide whether VDV frames may enter a Classic log or stay a separate source.
-- A headered export with a TOA5 banner would currently be reported as raw logger data. Correct the message once the real header is known.
+Only one combination of unit, sign, order and axis matched each pair. Array 1 was also checked against the unrounded processed coordinates. Every dX, dY and Z value was within half of its last printed digit and every timestamp matched.
 
-**Next, once the pair arrives:** run the checker without a map, choose the map from the export settings and Viewer evidence, then run it with `--map` and `--out` to a private folder. Agree tolerances with the owner. Only then connect single and bulk import, reimport, project reload, GTL round trips and reports.
+**Implementation:**
+- `src/vdv.js` reads the file and applies the verified interpretation. `readArrayFile` serves single and bulk import. Frames go through `parseAtlas3`, so the geometry guard, duplicate rule and review list are shared and unchanged.
+- The matching `saa_export_info.txt` is required because the VDV file omits installation settings. Import is refused for NEAR, non-vertical, nonzero azimuth, absent or slaved segments, imperial units, other segment lengths, other adjustments, or a header that disagrees with the settings file.
+- Frames store `format: 'vdv'`. Their original steps can be recovered exactly from the saved coordinates.
+- `sameAtlas` compares a VDV frame with a gTILT-template frame step by step at printed precision. Reimporting either format over the other adds nothing. A larger difference is held as a conflict. Same-format comparison is unchanged.
+- `tools/compare-vdv.mjs` repeats the paired check for new arrays and refuses to write inside the repository.
 
-**Owner decisions still open:** single or averaged baseline, survey selection for reports, overlay of manual SI histories, folder monitoring, numerical tolerances.
+**Tests:** all three Node suites pass. The private P3.1D checks reproduce 24 displacements, 18 rates and the published limits. Offline Chromium checks covered refusal without the settings file, single and bulk import, reimport in both formats, project save and reload, and the plot. PDF ordering code was not changed or retested. Printed VDV output was not compared with native gTILT.
+
+**Known differences:**
+- Classic counts depend on float32 absolute coordinates. VDV steps are rounded separately, so some counts differ by one. Do not claim exact native faces from a VDV file. Prefer the gTILT template when exact stored counts matter.
+- After reopening a GTL without its project, coordinates are gone. Importing the other format can then hold frames with one-count differences as conflicts.
+- One held frame of array 1 sits at the 540 mm limit on its second flagged segment. Unrounded coordinates flag 57 frames there and both exports flag 56. The total stays at 245.
+- Folders kept under a VDV name can contain gTILT-template files. Judge files by structure.
+
+**Next:** owner review and merge, then P3.3. Still untested: NEAR, rotated, horizontal, other segment lengths, other adjustments, other Raw2Data versions.
+
+**Owner decisions still open:** single or averaged baseline, survey selection for reports, overlay of manual SI histories, folder monitoring, acceptance of the 0.01 mm difference.
 
 ### P3.1D results
 
@@ -84,7 +102,7 @@ As an optional read-only test, compare the same VDV file with existing results f
 
 Start from the P3.1D code checkpoint `4133a8a` or newer main. Review intervening changes before editing. Run both Node suites first. Keep the existing Classic mapping, SI clock and geometry guard unchanged. Do not run raw conversion.
 
-1. **Confirm the pair.** Find an existing processed Measurand VDV export and the matching processed gTILT template export from the same history and settings. Record version, units, clock basis, installation geometry, reference end, axes, adjustments, filtering and baseline. A confirmed pair is still needed. If unavailable, request the pair and work on synthetic test scaffolding only. Do not guess column meanings or treat a generic CSV as verified VDV.
+1. **Confirm the pair.** Find an existing processed Measurand VDV export and the matching processed gTILT template export from the same history and settings. Record version, units, clock basis, installation geometry, reference end, axes, adjustments, filtering and baseline. Two private pairs are confirmed. If they are unavailable, request the pair and work on synthetic test scaffolding only. Do not guess column meanings or treat a generic CSV as verified VDV.
 2. **Compare before rounding.** Follow the comparison grid above. Record counts of unmatched, duplicated and held timestamps separately. Keep both source values and explain residuals. Check signed A and B independently. Never fill missing values with zero or silently choose a conflicting record.
 3. **Implement the offline preview once verified.** Detect by structure, preserve the original values and provenance, and route uncertain records to review. Exercise single and bulk import, reimport, incremental updates, project reload, GTL round trips, plot and table agreement, and PDF ordering. Include a same-minute pair with distinct seconds.
 4. **Leave a reproducible checkpoint.** Publish only synthetic tests, code and aggregate results. Report the commit, tests, unsupported cases and remaining decisions here. Keep reference evidence local. Do not claim general compatibility based on one installation.

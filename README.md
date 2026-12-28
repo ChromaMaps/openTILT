@@ -8,7 +8,7 @@ An offline desktop browser workspace for slope inclinometers (SI), ShapeArray (S
 
 ## Run the preview
 
-Download the repository ZIP, extract it and open **index.html** in a desktop browser. Keep the src directory beside it. No installation or server is needed. Use trusted local files only. Choose **Import RST CSV** for field readings, **Open a log** for GTL, or **Import SAA or legacy RPP** for processed Atlas_3 DAT and older RPP files. Raw accelerometer records require preprocessing.
+Download the repository ZIP, extract it and open **index.html** in a desktop browser. Keep the src directory beside it. No installation or server is needed. Use trusted local files only. Choose **Import RST CSV** for field readings, **Open a log** for GTL, or **Import SAA or legacy RPP** for processed Atlas_3 DAT and older RPP files. Raw accelerometer records require preprocessing. For a Measurand VDV-template DAT, select the file together with the saa_export_info.txt from the same export. Only metric, vertical, FAR arrays with 500 mm segments, zero azimuth offset and no adjustment or the cyclical adjustment are accepted.
 
 Use file selection or drag and drop. Direct writes and linked folders are disabled in this preview, even where legacy controls are visible. Save a separate copy and keep your originals. Recovery data and settings can persist in the browser profile. Use a dedicated profile for confidential work.
 
@@ -37,7 +37,7 @@ Use **Report → SI profiles and audit PDF** for ticked surveys. The default gTI
 - Legacy CMQ! can indicate previously corrected data. The engine skips additional depth adjustment and the SI review requires original readings. Invalid active patterns block the new reports.
 - Calibration multiplies each biased face difference by one plus its axis adjustment. Enter 0.01 in the correction panel for a 1% increase. GTL writes Cal_A=1.01. Legacy CALA=.01 remains an adjustment. Underscored values below 0.5 in magnitude retain the earlier adjustment interpretation and block new SI reports until checked. Spiral interpolation assumes zero at the first reading and treats subsequent zero entries as gaps. The tested SPIRAL=1 format stores twelve metadata lines and one cumulative angle per reading. GTL copies retain recognized angles and edits. A newly created block uses the first survey timestamp as a placeholder. Preserve the actual spiral survey record separately. The apply switch is off when opening GTL files. Save a project to retain that switch.
 
-Run `node tests/core.js` and `node tests/review.js` for synthetic regression checks. Vendor output parity remains unverified.
+Run `node tests/core.js`, `node tests/review.js` and `node tests/vdv.js` for synthetic regression checks. Vendor output parity remains unverified.
 
 ### gTILT Plus 3.72 comparison
 

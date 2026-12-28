@@ -487,6 +487,11 @@ function atlasLog(name,p,mode) {
   return h;
 }
 function sameAtlas(a,b) {
+  // A VDV frame is rebuilt from rounded steps. Against the other export, compare each step at printed precision.
+  if ((a.format||'')!==(b.format||'')) {
+    const near=k=>a[k]?.length===b[k]?.length && b[k].every((v,i)=>!i || Math.abs((v-b[k][i-1])-(a[k][i]-a[k][i-1]))<=0.000015001);
+    return a.ref===b.ref && a.seg===b.seg && near('x') && near('y') && a.z?.length===b.z?.length && b.z.every((v,i)=>Math.abs(v-a.z[i])<=0.000010001);
+  }
   return a.ref===b.ref && a.seg===b.seg && ['x','y','z'].every(k=>a[k]?.length===b[k].length && b[k].every((v,i)=>a[k][i]===v));
 }
 function atlasPlan(h,p,name,mode) {
@@ -510,7 +515,7 @@ function atlasPlan(h,p,name,mode) {
     const prev=exact.get(d.stamp), st=saaStamp(d);
     if(prev) {
       const same=(!prev.atlas || sameAtlas(prev.atlas,d)) &&
-        JSON.stringify(prev.data)===JSON.stringify(atlasRows(d,mode,p.segMm));
+        JSON.stringify(prev.data)===JSON.stringify(atlasRows(prev.atlas && (prev.atlas.format||'')!==(d.format||'') ? prev.atlas : d,mode,p.segMm));
       (same?duplicates:conflicts).push(i);
     } else if(minutes.has(st.date+st.time)) conflicts.push(i);
     else fresh.push(i);

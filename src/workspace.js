@@ -1940,7 +1940,7 @@ if (typeof document !== 'undefined') (function () {
     const stamps=p.datasets.filter(d=>d.parts).map(d=>d.stamp).sort();
     const accepted=p.datasets.filter(d=>d.ok).map(d=>d.stamp).sort();
     const flags=p.datasets.filter(d=>d.violations?.length);
-    return p.nOk+' / '+p.datasets.length+' readable · '+flags.length+' geometry holds · adjustment '+p.adjustment+
+    return (p.format==='vdv'?'VDV export · ':'')+p.nOk+' / '+p.datasets.length+' readable · '+flags.length+' geometry holds · adjustment '+p.adjustment+
       ' · latest source '+stamps.at(-1)+' · latest usable '+(accepted.at(-1)||'none');
   }
   function atlasHolds(h) {
@@ -1950,7 +1950,7 @@ if (typeof document !== 'undefined') (function () {
   }
   function atlasOptions(p) {
     return (atlasProfile(p)?'<option value="GT500">gTILT Classic · FAR, 500 mm, +X / −Y</option>':'<option value="">Choose mapping (unverified)</option>')+
-      '<option value="base">Legacy base first · +X / +Y</option><option value="top">Legacy top first · +X / +Y</option>';
+      (p.format==='vdv'?'':'<option value="base">Legacy base first · +X / +Y</option><option value="top">Legacy top first · +X / +Y</option>');
   }
   function atlasAudit(p,plan) {
     const conflict=new Set(plan?.conflicts), duplicate=new Set(plan?.duplicates);
@@ -1962,8 +1962,7 @@ if (typeof document !== 'undefined') (function () {
     download('SAAV-review.csv',lines.join('\r\n'),'text/csv');
   }
   async function importSaa(text,name,files=[]) {
-    const p=parseAtlas3(text), h0=hole;
-    p.adjustment=await atlasEvidence(p,name,files);
+    const h0=hole, p=await readArrayFile(text,name,files);
     const choice=await pickSaa(p,name);
     if(!choice)return null;
     if(hole!==h0)throw Error('Active log changed. Reopen the import.');
@@ -1991,7 +1990,7 @@ if (typeof document !== 'undefined') (function () {
       if(atlasSidecars.includes(f.name.toLowerCase()))continue;
       try {
         const text = bytesToText(new Uint8Array(await f.arrayBuffer())), lower = f.name.toLowerCase();
-        if (looksLikeRawSaa(text) || looksLikeAtlas3(text)) { const Pp = parseAtlas3(text); Pp.adjustment=await atlasEvidence(Pp,f.name,files); items.push({ mode:atlasProfile(Pp), f, name: f.name, kind: 'saa', Pp, n: Pp.npoints - 1, serial: saaSerialOf(f.name) }); }
+        if (looksLikeVdv(text) || looksLikeRawSaa(text) || looksLikeAtlas3(text)) { const Pp = await readArrayFile(text,f.name,files); items.push({ mode:atlasProfile(Pp), f, name: f.name, kind: 'saa', Pp, n: Pp.npoints - 1, serial: saaSerialOf(f.name) }); }
         else if (lower.endsWith('.dat') || lower.endsWith('.txt')) notes.push(`${f.name}: not a recognised SAA file, skipped.`);
         else { const imp = lower.endsWith('.rpp') ? readRpp(text) : readRstCsv(text); items.push({ f, name: f.name, kind: lower.endsWith('.rpp') ? 'rpp' : 'csv', imp, n: imp.data.length, holeId: imp.holeId, dt: `${imp.date} ${imp.time}`.trim() }); }
       } catch (e) { notes.push(`${f.name}: ${e.message}`); }
@@ -2163,8 +2162,8 @@ if (typeof document !== 'undefined') (function () {
       if(atlasSidecars.includes(f.name.toLowerCase()))continue;
       try {
         const text = bytesToText(new Uint8Array(await f.arrayBuffer())), lower = f.name.toLowerCase();
-        if (looksLikeRawSaa(text) || looksLikeAtlas3(text)) { const r = await importSaa(text, f.name,files); if (r) { added.push(...r.added); notes.push(...r.notes); } continue; }
-        if (lower.endsWith('.dat') || lower.endsWith('.txt')) throw new Error('Not a recognised SAA file. openTILT reads Measurand Atlas_3 .dat files.');
+        if (looksLikeVdv(text) || looksLikeRawSaa(text) || looksLikeAtlas3(text)) { const r = await importSaa(text, f.name,files); if (r) { added.push(...r.added); notes.push(...r.notes); } continue; }
+        if (lower.endsWith('.dat') || lower.endsWith('.txt')) throw new Error('Not a recognised SAA file. openTILT reads processed Measurand gTILT-template and VDV-template .dat files.');
         const imp = lower.endsWith('.rpp') ? readRpp(text) : readRstCsv(text);
         if (!hole) { notes.push(`${f.name} is an RST field file${imp.holeId ? ` for hole ${imp.holeId}` : ''}. Open that hole's .gtl log first, then add the file with Open / Update. (SAA .dat files can be imported without a log.)`); continue; }
         if (reviewSensitivity(hole)) {

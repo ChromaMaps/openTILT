@@ -1,8 +1,8 @@
-/* ===================== MEASURAND VDV EXPORT (P3.2 scaffold, not connected to the app) =====================
-   Column names come from Measurand's DIY export article: Sensor_dX_###, Sensor_dY_### (vertex relative to the
-   previous vertex) and Sensor_Z_### (vertex position). The article does not state units, signs, vertex order or
-   the rows around the header, so none of these are assumed here. index.html does not load this file.
-   Confirm the layout against a paired processed gTILT export before connecting it to an import screen. */
+/* ===================== MEASURAND VDV EXPORT =====================
+   Sensor_dX_### and Sensor_dY_### are the step from the previous vertex. Sensor_Z_### is the vertex position.
+   parseVdv and compareVdv assume nothing about units, signs or order. vdvAtlas applies the one interpretation that
+   matched paired Raw2Data 5.27.0 exports (mm, mm, m, +X, +Y, reference end first) and refuses other settings. */
+if (typeof module !== 'undefined') Object.assign(globalThis, (({ parseAtlas3, atlasEvidence, saaSerialOf }) => ({ parseAtlas3, atlasEvidence, saaSerialOf }))(require('./core.js')));
 const VDV_NAME = /Sensor_(dX|dY|Z)_(\d+)/;
 const VDV_UNVERIFIED = ['xy units', 'z units', 'x sign', 'y sign', 'vertex order', 'reference end', 'time zone', 'adjustments', 'baseline'];
 
@@ -164,4 +164,55 @@ function screenVdv(v, g) {
   }
   return table.sort((a, b) => b.within / b.checks - a.within / a.checks);
 }
-if (typeof module !== 'undefined') module.exports = { looksLikeVdv, parseVdv, compareVdv, screenVdv };
+
+/* ---- import ----
+   The file does not state the reference end, installation or azimuth, so the matching saa_export_info.txt is required.
+   Frames are passed through parseAtlas3 to keep one geometry guard, one duplicate rule and one review path. */
+function vdvSettings(v, name, infos) {
+  const fail = why => { throw new Error('VDV import held: ' + why); };
+  const serial = saaSerialOf(name), banner = v.preamble.join('\n');
+  if (!serial) fail('no array serial in the file name. Keep the name that Raw2Data gave it.');
+  if (!/\(_dXdYZ_metr_allXallYallZ_/.test(banner)) fail('this is not the metric VDV template. Export again with the VDV template and metric units.');
+  if (v.variants.length || v.vertices[0] !== 1 || v.other.length !== 2 || Object.values(v.decimals).some(n => n > 5)) fail('the columns differ from the tested VDV template.');
+  const texts = [...new Set(infos.filter(t => t.split(/\r?\n/).some(l => l.trim() === 'SAA Sernums: ' + serial) && t.includes('_dXdYZ_metr_allXallYallZ_')))];
+  if (!texts.length) fail('add the saa_export_info.txt from the same VDV export. It states the reference end, installation and azimuth.');
+  if (texts.length > 1) fail('more than one saa_export_info.txt matches this array. Import one export at a time.');
+  const info = texts[0], set = k => new RegExp('^' + k + ' SET:\\s*True\\s*$', 'im').test(info);
+  if (!/^Reference = FAR: 1\s*$/m.test(info)) fail('only a FAR reference has been checked.');
+  if (!/^Vertical: 1\s*$/m.test(info) || !/^is_xz_section: 0\s*$/m.test(info)) fail('only vertical arrays have been checked.');
+  if (!/^Azimuth Offset: 0\s*$/m.test(info)) fail('only a zero azimuth offset has been checked.');
+  for (const k of ['absent', 'slaved']) if (!new RegExp('^' + serial + ' ' + k + ' segments: 0\\s*$', 'm').test(info)) fail('absent or slaved segments have not been checked.');
+  if (set('Antirot') || set('Bias Shift') || set('Zero-Ends Installation')) fail('only the cyclical adjustment has been checked.');
+  const cyclical = set('Cyclical Installation'), tags = (/\(corr:([^)]*)\)/.exec(banner)?.[1] || '').split(',').map(t => t.trim()).filter(Boolean).join();
+  if (tags !== (cyclical ? 'cyc' : '')) fail('the adjustment in the file header (' + (tags || 'none') + ') disagrees with saa_export_info.txt.');
+  return { serial, adjustment: cyclical ? 'cyclical' : 'unadjusted' };
+}
+function vdvAtlas(text, name, infos) {
+  const v = parseVdv(text), settings = vdvSettings(v, name, infos);
+  const lengths = [];
+  for (const r of v.records) if (r.ok) for (let i = 1; i < r.dX.length; i++) lengths.push(Math.hypot(r.dX[i], r.dY[i], (r.Z[i] - r.Z[i - 1]) * 1000));
+  lengths.sort((a, b) => a - b);
+  if (!lengths.length) throw new Error('VDV import held: no complete records.');
+  const stated = /_\d{5,7}_(\d+)_(\d+)/.exec(name);
+  if (Math.abs(lengths[lengths.length >> 1] - 500) > 5 || (stated && (Number(stated[2]) !== 500 || Number(stated[1]) !== v.vertices.length - 1)))
+    throw new Error('VDV import held: only 500 mm segments have been checked, and the name, column count and geometry must agree.');
+  // Whole units of the fifth decimal. Differences of the rebuilt positions return the printed steps exactly.
+  const unit = s => Math.round(Number(s) * 1e5), sum = list => { let t = 0; return list.map(s => t += unit(s)); };
+  const rows = v.records.map((r, i) => {
+    const point = r.ok || r.stamp && ['dX', 'dY', 'Z'].every(k => r[k].every(Number.isFinite)) && /same time stamp|duplicate/.test(r.why);
+    const x = point && sum(r.raw.dX), y = point && sum(r.raw.dY);
+    return '"' + (r.stamp || r.sourceTime.replace(/["\r\n]/g, '')) + '",' + i + ',500,1,' + v.vertices.map((_, j) => point ? (x[j] / 1e5) + ',' + (y[j] / 1e5) + ',' + r.raw.Z[j] : 'NaN,NaN,NaN').join(',');
+  });
+  const p = parseAtlas3(rows.join('\n'));
+  p.datasets.forEach((d, i) => { d.format = 'vdv'; if (d.why === 'contains NaN') d.why = v.records[i].why; });
+  p.format = 'vdv'; p.adjustment = settings.adjustment;
+  return p;
+}
+// Reads either processed export. Adjustment evidence for the gTILT template keeps its existing check.
+async function readArrayFile(text, name, files) {
+  if (looksLikeVdv(text)) return vdvAtlas(text, name, await Promise.all(files.filter(f => f.name.toLowerCase() === 'saa_export_info.txt' && f.size < 1e6).map(f => f.text())));
+  const p = parseAtlas3(text);
+  p.adjustment = await atlasEvidence(p, name, files);
+  return p;
+}
+if (typeof module !== 'undefined') module.exports = { looksLikeVdv, parseVdv, compareVdv, screenVdv, vdvAtlas, readArrayFile };

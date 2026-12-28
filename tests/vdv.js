@@ -1,5 +1,4 @@
-// Synthetic only. These fixtures follow documented column names. The surrounding layout is invented,
-// so passing does not show that a real VDV export will read correctly.
+// Synthetic values in the layout written by Raw2Data 5.27.0. Paired field checks are kept outside this repository.
 const assert=require('node:assert/strict')
 const core=require('../src/core.js'), vdv=require('../src/vdv.js')
 const N=5, near=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,a+' vs '+b)
@@ -76,4 +75,41 @@ assert.equal(g.nOk,3)
   assert.deepEqual(c.guard.disagree,[{stamp:'2025-03-03 08:15:00',vdv:[],gtilt:[3]}])
   assert.equal(g.datasets[3].ok,false)
 }
-console.log('Passed synthetic VDV reading, holds, paired comparison and guard checks. Real VDV layout remains unverified.')
+// Import: template banner, export settings, same guard, same steps, cross-format reimport and save.
+async function importChecks() {
+  const name='SAAV_800001_4_500.dat', tag='_dXdYZ_metr_allXallYallZ_all_nostamp_norawname_nochunk_head_nosegref'
+  const banner=(corr=' cyc,',t=tag)=>'"TOACI1","vdv","ManualInput","12345","","Manual_Input_File","('+t+')(corr:'+corr+')"'
+  const info=(edit=s=>s)=>edit(['SAA Sernums: 800001','Reference = FAR: 1','Vertical: 1','Azimuth Offset: 0','is_xz_section: 0','800001 absent segments: 0','800001 slaved segments: 0',tag,
+    'Antirot SET: False','Bias Shift SET: False','Cyclical Installation SET: True','Zero-Ends Installation SET: False',''].join('\r\n'))
+  const text=file({before:[banner()]}), p=vdv.vdvAtlas(text,name,[info()]), mode='GT500'
+  assert.deepEqual([p.datasets.length,p.nOk,p.npoints,p.segMm,p.adjustment,core.atlasProfile(p)],[4,3,5,500,'cyclical','GT500'])
+  assert.deepEqual(p.datasets.map(d=>d.ok),g.datasets.map(d=>d.ok))
+  assert.deepEqual(p.datasets[3].violations.map(v=>v.segment),g.datasets[3].violations.map(v=>v.segment))
+  const steps=vdv.parseVdv(text).records
+  p.datasets.forEach((d,i)=>d.x.forEach((x,j)=>assert.equal((j?x-d.x[j-1]:x).toFixed(5),steps[i].raw.dX[j])))
+  const add=(h,q)=>core.applyAtlas(h,q,name,mode,q.datasets.map((_,i)=>i)).length
+  const a=core.atlasLog(name,p,mode), b=core.atlasLog(name,g,mode)
+  assert.equal(add(a,p),3); assert.equal(add(b,g),3); assert.equal(a.atlasReview.length,1)
+  assert.deepEqual(a.surveys.map(s=>s.data),b.surveys.map(s=>s.data))
+  assert.equal(a.surveys[0].atlas.format,'vdv')
+  assert.equal(core.surveyWhen(a.surveys[0])===core.surveyWhen(a.surveys[1]),false)
+  for(const [h,q] of [[a,p],[a,g],[b,p]]) { const n=core.atlasPlan(h,q,name,mode); assert.deepEqual([n.fresh.length,n.duplicates.length,n.conflicts.length],[0,3,0]) }
+  const moved=vdv.vdvAtlas(file({before:[banner()],edit:(r,i)=>{if(i===0)r[4]=(Number(r[4])+0.0002).toFixed(5);return r}}),name,[info()])
+  assert.equal(core.atlasPlan(b,moved,name,mode).conflicts.length,1)
+  const reopened=core.readGtl(core.writeGtl(a)); assert.equal(core.atlasPlan(reopened,p,name,mode).duplicates.length,3)
+  const blank=vdv.vdvAtlas(file({before:[banner()],edit:(r,i)=>{if(i===1)r[3]='';return r}}),name,[info()])
+  assert.equal(blank.nOk,2); assert.match(blank.datasets[1].why,/missing/)
+  assert.equal(vdv.vdvAtlas(file({before:[banner()],rows:[...frames,frames[0]]}),name,[info()]).nOk,3)
+  assert.equal(vdv.vdvAtlas(file({before:[banner()],rows:[...frames,[frames[0][0],frames[1][1],frames[1][2]]]}),name,[info()]).nOk,2)
+  const held=(re,t=text,i=[info()],n=name)=>assert.throws(()=>vdv.vdvAtlas(t,n,i),re)
+  held(/add the saa_export_info/,text,[]); held(/more than one/,text,[info(),info(s=>s+'x')])
+  held(/add the saa_export_info/,text,[info(s=>s.replace(/800001/g,'800002'))])
+  held(/FAR/,text,[info(s=>s.replace('FAR: 1','FAR: 0'))]); held(/vertical/,text,[info(s=>s.replace('Vertical: 1','Vertical: 0'))])
+  held(/azimuth/,text,[info(s=>s.replace('Offset: 0','Offset: 90'))]); held(/slaved/,text,[info(s=>s.replace('slaved segments: 0','slaved segments: 2'))])
+  held(/cyclical adjustment/,text,[info(s=>s.replace('Bias Shift SET: False','Bias Shift SET: True'))])
+  held(/disagrees/,text,[info(s=>s.replace('Cyclical Installation SET: True','Cyclical Installation SET: False'))])
+  held(/metric VDV template/,file({before:[banner(' cyc,',tag.replace('metr','imper'))]})); held(/500 mm/,text,[info()],'SAAV_800001_9_500.dat')
+  const one=await vdv.readArrayFile(text,name,[{name:'saa_export_info.txt',size:9,text:async()=>info()}]), two=await vdv.readArrayFile(atlas,name,[])
+  assert.deepEqual([one.format,two.format,two.adjustment],['vdv',undefined,'unknown'])
+}
+importChecks().then(()=>console.log('Passed VDV reading, paired comparison, import settings, holds, cross-format reimport and GTL checks.')).catch(e=>{console.error(e);process.exitCode=1})
