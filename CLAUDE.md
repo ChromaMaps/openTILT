@@ -1,6 +1,28 @@
 # openTILT handoff and SAAV roadmap
 
-**Checkpoint — P3.1D preview.** Plot and table checks cover processed Atlas_3, vertical FAR, zero azimuth offset and 500 mm segments. Next is P3.2 offline VDV comparison. Physical NEAR, rotation and general engineering acceptance remain open. No raw conversion.
+**Checkpoint — P3.1D preview.** Plot and table checks cover processed Atlas_3, vertical FAR, zero azimuth offset and 500 mm segments. P3.2 is in progress and blocked on a confirmed VDV export. See the P3.2 status below. Physical NEAR, rotation and general engineering acceptance remain open. No raw conversion.
+
+### P3.2 status — reader and pair checker ready, no VDV evidence yet
+
+**Blocked on:** a processed VDV-template export paired with the processed gTILT-template export of the same history and settings. A content search of the owner's reference folders found none. Files kept under a VDV folder name are headerless absolute XYZ with segment length and reference columns, which is the gTILT-template layout. Judge files by structure, not by folder name.
+
+**What Measurand documents:** VDV exports require a header and expect "diff (XY), Z". The named columns are `Sensor_dX_###` and `Sensor_dY_###` (vertex relative to the previous vertex) and `Sensor_Z_###` (vertex position). Units, signs, vertex order, rows around the header, adjustment tags and printed decimals are still unconfirmed for the VDV template.
+
+**Added, not connected to the app:**
+- `src/vdv.js` reads columns by name, keeps the source text of every value and holds missing, short, duplicate and conflicting records. It never scales, re-signs or fills. `index.html` does not load it.
+- `tools/compare-vdv.mjs` compares a pair before rounding. Without `--map` it lists how each unit, sign, order and axis interpretation scores and chooses none. With `--map` it reports unmatched, repeated and held times, the top, middle and bottom grid, and every value outside printed precision. It refuses to write results inside the repository.
+- `tests/vdv.js` is synthetic. The layout around the documented column names is invented, so a pass does not show that a real VDV export will read correctly.
+
+**Checks at this checkpoint:** the existing Node suites pass and application files are unchanged from `51dabbf`. The private P3.1D checks reproduced 24 displacements, 18 rates and the published coordinate limits, with 920 frames accepted and 245 held. A synthetic array import ran in Chromium from a local file with networking disabled.
+
+**Findings to carry forward:**
+- One held frame sits at the 540 mm limit on its second flagged segment. Unrounded coordinates flag 57 frames there and the five-decimal export flags 56. The total stays at 245 because another segment fails in all of them. A VDV export with other decimals can flag segments differently. The checker lists such differences and never releases a hold.
+- Classic counts depend on float32 absolute coordinates. Rebuilding those from rounded dX and dY changed some net counts by one in a private simulation, 67 of 88,320 at five decimals and 4,505 at three. Exact native faces from VDV alone should not be promised. Decide whether VDV frames may enter a Classic log or stay a separate source.
+- A headered export with a TOA5 banner would currently be reported as raw logger data. Correct the message once the real header is known.
+
+**Next, once the pair arrives:** run the checker without a map, choose the map from the export settings and Viewer evidence, then run it with `--map` and `--out` to a private folder. Agree tolerances with the owner. Only then connect single and bulk import, reimport, project reload, GTL round trips and reports.
+
+**Owner decisions still open:** single or averaged baseline, survey selection for reports, overlay of manual SI histories, folder monitoring, numerical tolerances.
 
 ### P3.1D results
 
@@ -23,7 +45,7 @@
 1. Read the current README and check main for changes since this checkpoint. Keep changes in openTILT. Leave GeoTilt and vwp-reader alone.
 2. Keep the desktop browser app usable offline by opening index.html with the src folder beside it. Preserve local file processing and the existing network restrictions. GitHub Pages serves the public preview from main at the repository root.
 3. Use synthetic fixtures in GitHub. Keep field logs, screenshots, calibration files, client references, private paths and vendor outputs outside this public repository. Work from copies and preserve originals. Never infer access to private data or software from this document.
-4. Run `node tests/core.js` and `node tests/review.js`. Check the browser too. Exercise import, tabulation, PDF ordering and GTL save/reopen. Record coverage, software versions and unresolved differences before changing phase status.
+4. Run `node tests/core.js`, `node tests/review.js` and `node tests/vdv.js`. Check the browser too. Exercise import, tabulation, PDF ordering and GTL save/reopen. Record coverage, software versions and unresolved differences before changing phase status.
 
 ## Current SI baseline
 
