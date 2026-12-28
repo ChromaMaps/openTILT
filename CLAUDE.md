@@ -1,5 +1,15 @@
 # openTILT handoff and SAAV roadmap
 
+### P3.3 verification in progress
+
+The P3.2A–C release is on main at ed05150. The new offline comparison tool and tests do not change the app's import mapping. Run `node tests/orientation.js` alongside the three existing suites. The asymmetric test cases cover both quarter turns, re-referencing, zero movement, reflected axes, ambiguous inputs and reversed hold indices.
+
+On private copies of three FAR histories, computed transformations passed 319,962 signed quarter-turn vertex checks and 159,981 reversed-reference vertex checks. Resultants independently summed from previously saved native GTL faces matched at 45,080 vertices. The two existing paired exports passed the control comparison with all 245 holds intact. These are mathematical checks. The manufacturer's NEAR and rotated exports and native gTILT interpretation still need verification.
+
+1. Keep each processed export and its settings separate. On the same installation and time span, change only the reference end for NEAR at zero degrees or only the azimuth for FAR at 90 degrees. Confirm units, reference flag, azimuth, five-decimal precision, adjustment and time basis manually.
+2. Run `node tools/check-orientation.cjs near FAR.dat NEAR.dat NEAR-VDV.dat` and repeat with `rot90` and its corresponding files. Use `control` with the original FAR file as both gTILT inputs for the third FAR pair. The tool compares processed 500 mm data only. It reports candidate transformations, checks signed coordinates and resultant displacement, and excludes held frames from orientation scoring. A nonzero exit requires investigation.
+3. Compare with native GTL imports and coordinate tables before enabling a mapping. Keep physical NEAR verification separate. Never release existing holds based on this comparison.
+
 ### P3.2A–C on main
 
 P3.2C adds segment frequency, proximity to the length limit, duplicate stored clock checks, stricter orientation and export settings, stored and incoming faces for GTL review, and the peak axis, depth and values for paired comparisons. All 182 one-count differences in the two test histories straddled Classic rounding boundaries. Do not change stored values to force equality. All 245 geometry holds still apply. One additional segment crossed the guard at full precision on an already-held frame. A near-limit annotation is informational only. The adjustment comparison does not establish a physical cause.
