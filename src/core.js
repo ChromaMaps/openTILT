@@ -1032,7 +1032,10 @@ function rangeSeries(h, surveys, base, col, lo, hi, opt) { return surveys.map(s 
 function rangeThickness(h, lo, hi) { const p = holePts(h); return Math.abs(p[nearestIdx(p, hi)] - p[nearestIdx(p, lo)]); }
 // GTILT Plus 3.57, release notes pp. 4-5. Centre time at the 24 h reference
 // to avoid regression on epoch milliseconds. Never include the current reading.
-function classicRate(times, vals) {
+function classicLookback(h,opt) {
+  return atlas500(h) ? h.dtPrecision==='classic' && !opt?.sourceClock : !!opt?.native;
+}
+function classicRate(times, vals, native=false) {
   const day = 86400000, out = new Array(times.length).fill(NaN);
   let start = 0;
   for (let i=1; i<times.length; i++) {
@@ -1042,17 +1045,19 @@ function classicRate(times, vals) {
       if (Number.isFinite(vals[i-1])) out[i]=(vals[i]-vals[i-1])*day/gap;
       continue;
     }
-    while (start+1<i && times[start+1]<=now-2*day) start++;
-    // During startup use all available prior history. Equal times give no slope.
-    if (times[start]===times[i-1]) continue;
+    // Native lookback includes one point strictly before the 48-hour boundary.
+    const boundary=now-2*day;
+    while (start+1<i && (native ? times[start+1]<boundary : times[start+1]<=boundary)) start++;
+    // With tied startup times the native fit predicts their mean once time advances.
+    if (!native && times[start]===times[i-1]) continue;
     const x = times.slice(start,i).map(t => (t-now)/day+1);
     const y = vals.slice(start,i);
     if (y.every(Number.isFinite)) out[i]=vals[i]-linFit(x,y).icpt;
   }
   return out;
 }
-function lookbackRate(times, vals, minHours) {
-  if (minHours == null || +minHours === 24) return classicRate(times, vals);
+function lookbackRate(times, vals, minHours, native=false) {
+  if (minHours == null || +minHours === 24) return classicRate(times, vals, native);
   if (+minHours===.001) return times.map((t,i)=>i && t>times[i-1] ? (vals[i]-vals[i-1])/((t-times[i-1])/864e5) : NaN);
   const H = (minHours || 24) * 3600e3, out = new Array(times.length).fill(NaN);
   let j = -1;
@@ -1449,12 +1454,12 @@ function dtSeries(sets) {
 }
 function dtTable(h, base, opt, sets, ranges, rateHours) {
   const S = dtSeries(sets);
-  const stamp=plotClock(h,opt,rateHours===.001);
+  const stamp=plotClock(h,opt,rateHours===.001), native=classicLookback(h,opt);
   const t = S.map(stamp), t0 = surveyWhen(base) ? stamp(base) : t[0];
   const cx = [0, 1].map(c => S.map(s => displacement(h, s, base, c, opt).cx));
   const zones = ranges.map(r => {
     const a = cx[0].map(c => dtValue(h, c, r[0], r[1])), b = cx[1].map(c => dtValue(h, c, r[0], r[1])), res = a.map((v, i) => Math.hypot(v, b[i])), hr = rateHours || 0.001;
-    return { r, label: `${r[0]}/${r[1]} m`, a, b, res, ra: lookbackRate(t, a, hr), rb: lookbackRate(t, b, hr), rr: lookbackRate(t, res, hr) };
+    return { r, label: `${r[0]}/${r[1]} m`, a, b, res, ra: lookbackRate(t, a, hr, native), rb: lookbackRate(t, b, hr, native), rr: lookbackRate(t, res, hr, native) };
   });
   return { S, t, days: t.map(x => (x - t0) / 864e5), zones };
 }
@@ -1554,7 +1559,7 @@ function parseGtiltOut(text) {
     const width = positions.length / 2, prior = group[0].rows.at(-1);
     const d = row[1], date = d.length === 8 ? d.slice(4)+'-'+d.slice(0,2)+'-'+d.slice(2,4) : d;
     const blank = group.length===1 && width>0 && values.length===1+width &&
-      /latest increment/i.test(group[0].basis) && prior?.date===date && prior.days===values[0];
+      (/latest increment/i.test(group[0].basis) || /^Rates based on 24-hour lookback$/i.test(group[0].basis)) && prior?.date===date && prior.days===values[0];
     const k = blank ? width : (values.length - 1) / 2;
     if (!values.every(Number.isFinite) || !Number.isInteger(k) || k < 1 ||
         (positions.length && width !== k)) {
@@ -1643,7 +1648,7 @@ function compareReference(h, base, opt, b) {
     const times = table.t.map(t => classicTime(Math.floor(t/60000)*60000));
     result.clockCheck = daily ? '24-hour lookback' : 'latest increment';
     for (const zone of result.zones) {
-      const rates = lookbackRate(times,indexed[zone.z][['a','b','res'][b.dir]],hours);
+      const rates = lookbackRate(times,indexed[zone.z][['a','b','res'][b.dir]],hours,true);
       for (const row of zone.rows) {
         const i = row.number-1;
         row.classicRate = rates[i];

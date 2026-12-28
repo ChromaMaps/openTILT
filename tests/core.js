@@ -108,6 +108,12 @@ assert.equal(compare(single[0]).zones[0].maxRate,0)
   assert.equal(a.rejected,0)
   assert.deepEqual(a.rows[1].disp,[2,3])
   assert.equal(a.rows[1].rate,null)
+  const [daily] = core.parseGtiltOut(['Rates based on 24-hour lookback',...example.slice(1),
+    '01012020 .01 2 3','01012020 .02 5 6 2 3'].join('\n'))
+  assert.equal(daily.rows.length,3)
+  assert.equal(daily.rejected,1)
+  assert.equal(daily.rows[1].rate,null)
+  assert.deepEqual(daily.rows[2].rate,[2,3])
   const [partial] = core.parseGtiltOut([...example,'01012020 .00 2 3 7','01022020 1 2 3'].join('\n'))
   assert.equal(partial.rejected,2)
   const data={S:[zero,zero],days:[0,.0007],zones:[{a:[0,2],ra:[NaN,2880]}]}
@@ -177,6 +183,15 @@ assert.ok(Number.isNaN(classic([0,0,12],[1,3,4])[1]))
 assert.ok(Number.isNaN(classic([0,0,12],[1,3,4])[2]))
 near(core.lookbackRate([0,6*hour,12*hour],[1,2,4],.001)[2],8)
 near(core.lookbackRate([0,6*hour,168*hour],[1,2,15],168)[2],2)
+// In native mode the first advancing timestamp uses the mean of tied history.
+const nativeDaily = (hours,values) => core.lookbackRate(hours.map(h=>h*hour),values,24,true)
+const tied=nativeDaily([0,0,12],[1,3,4])
+assert.ok(Number.isNaN(tied[1]))
+near(tied[2],2)
+// At hour 60, include the point strictly before hour 12 in the fit.
+near(nativeDaily([0,12,24,36,48,60],[99,0,1,2,3,4])[5],2)
+near(nativeDaily([0,12,24,36,48,60],[0,0,0,0,10,10])[5],6)
+near(nativeDaily([0,12,24,36,48,61],[0,0,0,0,10,10])[5],5.75)
 const offsetCsv = core.readRstCsv(csvText.replace('-1.0,','-1.5,').replace('-0.5,','-1.0,'))
 const depthLog = core.newMetricCsvLog(offsetCsv,'DEMO')
 depthLog.header[6]='0.2 m'

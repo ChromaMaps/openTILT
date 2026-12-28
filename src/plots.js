@@ -279,7 +279,7 @@ function timePage(ctx) {
     let v = cxs.map(cx => dtValue(h, cx, r[0], r[1]));
     if(otherAxis) v=v.map((a,i)=>Math.hypot(a,dtValue(h,otherAxis[i],r[0],r[1])));
     if (kind === 'sst') { const th = rangeThickness(h, r[0], r[1]) * 1000; v = v.map(a => th > 0 ? a / th * 100 : NaN); }
-    if (kind === 'rate') { v = lookbackRate(times, v, P.rateDays === 'prev' ? 0.001 : (+P.rateDays || 1) * 24); if (P.rateUnit === 'yr') v = v.map(a => a * 365.25); }
+    if (kind === 'rate') { v = lookbackRate(times, v, P.rateDays === 'prev' ? 0.001 : (+P.rateDays || 1) * 24, classicLookback(h,opt)); if (P.rateUnit === 'yr') v = v.map(a => a * 365.25); }
     return { r, v, color: pal[j % 3], marker: marks[j % 3], dash: mono ? patterns[j % 3] : null };
   });
   const allv = series.flatMap(s => s.v.filter(isFinite));
