@@ -1396,8 +1396,11 @@ function dtStamp(s) { return dtClock(s).t; }
 // Inferred from gTILT 3.72 latest-increment exports, including the Nov 2024 precision transition.
 // Keep original start clocks intact. Quantize only the Classic time calculation.
 function classicStamp(s) {
+  return classicTime(dtStamp(s));
+}
+function classicTime(ms) {
   const epoch=Date.UTC(1980,0,1);
-  return epoch+Math.fround((dtStamp(s)-epoch)/864e5)*864e5;
+  return epoch+Math.fround((ms-epoch)/864e5)*864e5;
 }
 function dtSeries(sets) {
   return sets.filter(s => surveyWhen(s) && !s.excluded).sort((a,b) => dtStamp(a)-dtStamp(b));
@@ -1586,10 +1589,31 @@ function compareReference(h, base, opt, b) {
   const valid = refs.filter(x => x.range && x.range.every(Number.isFinite) &&
     x.range[0] < x.range[1] && x.range[0] >= pts[0]-0.051 && x.range[1] <= pts[pts.length-1]+0.051 &&
     nearestIdx(pts,x.range[0]) !== nearestIdx(pts,x.range[1]));
-  const table = dtTable(h,base,opt,h.surveys,valid.map(x => x.range),/24\s*-?\s*hour/i.test(b.basis) ? 24 : hr ? Number(hr[1])*24 : .001);
+  const daily = /24\s*-?\s*hour/i.test(b.basis);
+  const hours = daily ? 24 : hr ? Number(hr[1])*24 : .001;
+  const table = dtTable(h,base,opt,h.surveys,valid.map(x => x.range),hours);
   const indexed = [];
   valid.forEach((x,i) => indexed[x.z] = table.zones[i]);
   const result = compareOut([b],{...table,zones:indexed})[0];
+  // Counterfactual only. A Classic GTL stores minutes and its plotted time
+  // appears to use Single days. Never substitute these rates for source rates.
+  if (atlas500(h) && !b.paired && (daily || /latest increment/i.test(b.basis))) {
+    const times = table.t.map(t => classicTime(Math.floor(t/60000)*60000));
+    result.clockCheck = daily ? '24-hour lookback' : 'latest increment';
+    for (const zone of result.zones) {
+      const rates = lookbackRate(times,indexed[zone.z][['a','b','res'][b.dir]],hours);
+      for (const row of zone.rows) {
+        const i = row.number-1;
+        row.classicRate = rates[i];
+        if (!i) continue;
+        row.sourceSeconds = (table.t[i]-table.t[i-1])/1000;
+        row.classicSeconds = (times[i]-times[i-1])/1000;
+        row.clockMatch = (row.rateMismatch || Math.abs(row.gr-row.jr)>.00005001) &&
+          (Number.isFinite(row.gr) ? Math.abs(row.gr-row.classicRate)<=.00005001 :
+            row.classicSeconds===0 && !Number.isFinite(row.classicRate));
+      }
+    }
+  }
   result.missing = refs.length-valid.length;
   result.inferred = valid.some(x => x.inferred);
   result.rejected = b.rejected || 0;

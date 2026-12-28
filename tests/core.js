@@ -368,6 +368,32 @@ console.log('Passed Classic clock transition, duplicate time, placement and Exce
   assert.deepEqual(t.zones.map(z=>[z.a[1],z.b[1]]),[[1,-4],[-1,-7],[2,3]])
   assert.equal(t.zones[0].ra[1],9600)
   assert.equal(t.zones[0].rb[1],-38400)
+  for (const [dir,rate] of [9600,-38400,Math.hypot(1,4)*9600].entries()) {
+    const block={dir,labels:['0/1'],basis:'Rates based on latest increment',rows:[
+      {date:'2025-01-02',days:0,disp:[0],rate:[0]},
+      {date:'2025-01-02',days:0,disp:[[1,-4,Math.hypot(1,4)][dir]],rate:null}]}
+    const check=core.compareReference(log,start,opt,block)
+    const r=check.zones[0].rows[1]
+    assert.equal(r.sourceSeconds,9)
+    assert.equal(r.classicSeconds,0)
+    assert(Number.isNaN(r.classicRate))
+    assert(r.clockMatch && r.rateMismatch)
+    assert(Math.abs(r.jr-rate)<1e-8)
+    assert.equal(core.compareReference(log,start,opt,{...block,paired:true}).clockCheck,undefined)
+    assert.equal(core.compareReference(log,start,opt,{...block,basis:'Rates based on 24-hour lookback'}).zones[0].rows[1].jr,r.jr)
+  }
+  for (const b of [-.02,-.03,-.04]) assert.equal(core.azimuthOf(0,b,0),270)
+  const minuteLater={...end,head:[...end.head],atlas:{...end.atlas,stamp:'2025-01-02 10:04:01'}}
+  minuteLater.head[1]='1004'
+  const sample={...log,surveys:[start,minuteLater]}
+  const check=core.compareReference(sample,start,opt,{dir:0,labels:['0/1'],basis:'Rates based on latest increment',
+    rows:[{date:'2025-01-02',days:0,disp:[0],rate:[0]},
+      {date:'2025-01-02',days:0,disp:[1],rate:[512]}]})
+  const last=check.zones[0].rows[1]
+  assert.equal(last.jr,1440)
+  assert.equal(last.classicSeconds,168.75)
+  assert.equal(last.classicRate,512)
+  assert(last.clockMatch)
   const placeholder={...start,head:['000000','']}
   log.surveys.unshift(placeholder)
   assert.equal(core.initialSurvey(log),start)

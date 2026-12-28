@@ -1647,6 +1647,14 @@ if (typeof document !== 'undefined') (function () {
         if (b.repeated) warnings.push(b.sameSequence ?
           'Repeated printed times paired in survey order. Confirm the sequence.' :
           'Repeated printed times in a partial comparison. Check survey pairing before using these results.');
+        if (b.clockCheck) {
+          const checks = b.zones.flatMap(z => z.rows);
+          const resolved = checks.filter(r => r.clockMatch).length;
+          const total = checks.filter(r => r.rateMismatch || Math.abs(r.gr-r.jr)>.00005001).length;
+          if (total) warnings.push(b.clockCheck + ' clock check. With GTL minutes and estimated Classic time precision, ' +
+            resolved + ' of ' + total + ' differing zone rates agree, including matching blanks. ' +
+            'Source rates and review flags are unchanged. Intervals refer to consecutive surveys.');
+        }
         const unavailable = b.zones.reduce((n,z) => n + z.mismatches, 0);
         if (unavailable) warnings.push(unavailable + ' zone rates are available on only one side. Check timestamp precision. Blank rates are not zero.');
         if (b.matched < b.gtiltRows) warnings.push((b.gtiltRows - b.matched) + ' export row(s) have no matching survey date or time.');
@@ -1669,7 +1677,8 @@ if (typeof document !== 'undefined') (function () {
         return `<h3>Direction ${['A','B','Resultant'][b.dir]} · ${esc(b.hole)} · ${b.matched}/${b.gtiltRows} reference dates paired</h3>
           ${warnings.map(msg => '<p class="badc">'+esc(msg)+'</p>').join('')}
           ${rows ? '<table class="sumtbl"><tr><th>Zone</th><th>Export / comparison depths</th><th>Pairs</th><th>Max Δ mm</th><th>Max Δ mm/day</th><th>Comparison</th></tr>'+rows+'</table>' : ''}
-          ${differences.map(r => '<div>'+esc(r.date)+' '+esc(r.clock)+' (#'+r.number+') · zone '+r.zone+' · gTILT '+r.g+' vs openTILT '+r.j.toFixed(5)+' mm'+(r.rateMismatch || (Number.isFinite(r.gr) && Number.isFinite(r.jr)) ? ' · '+showRate(r.gr)+' vs '+showRate(r.jr)+' mm/day' : '')+'</div>').join('')}`;
+          ${differences.map(r => '<div>'+esc(r.date)+' '+esc(r.clock)+' (#'+r.number+') · zone '+r.zone+' · gTILT '+r.g+' vs openTILT '+r.j.toFixed(5)+' mm'+(r.rateMismatch || (Number.isFinite(r.gr) && Number.isFinite(r.jr)) ? ' · '+showRate(r.gr)+' vs '+showRate(r.jr)+' mm/day' : '')+
+            (r.sourceSeconds != null ? ' · source interval '+r.sourceSeconds+' s · estimated Classic interval '+r.classicSeconds+' s, rate '+showRate(r.classicRate)+' mm/day' : '')+'</div>').join('')}`;
       });
       d.q('#co_res').innerHTML = '<p>Current log: <b>'+esc(holeName(hole))+'</b> · Baseline: '+esc(surveyLabel(base))+
         ' · Corrections '+(opt.corr ? 'on' : 'off')+' · Compression '+(opt.cmp ? 'on' : 'off')+'</p>'+html.join('')+
