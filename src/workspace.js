@@ -393,11 +393,30 @@ if (typeof document !== 'undefined') (function () {
     const ask = (st, label) => async () => { const nt = st === 'accepted' ? '' : await askText(label, 'Add a note: why? (kept in the project, never in the .gtl)', (s.rev && s.rev.note) || '', label.split(' ')[0]); if (nt === null) return; setReview(s, st, nt); };
     menu(btn, [['✓ Accept survey', ask('accepted', 'Accept')], ['✓ Accept with correction…', ask('accepted-corr', 'Accept with correction')], ['⚑ Flag for review…', ask('flagged', 'Flag')], ['✕ Exclude from interpretation…', ask('excluded', 'Exclude')], ['Clear review status', () => setReview(s, '', '')], ['Open review workflow…', () => reviewDialog(hole.surveys.indexOf(s))]]);
   }
+  function previousIncluded(sets,i){
+    while(i>0)if(!sets[--i].excluded)return sets[i];
+    return null;
+  }
+  const historyPages=new WeakMap();
   function renderList() {
     const box = $('list'); box.innerHTML = ''; hoverSurvey = null;
     const frag = document.createDocumentFragment();
     const latestDated = datedSorted(hole, base).pop();
-    hole.surveys.forEach((s, i) => {
+    const n=hole.surveys.length, size=500;
+    let start=0;
+    if(isSaaHole(hole)&&n>1500){
+      const last=Math.floor((n-1)/size)*size;
+      start=Math.min(last,historyPages.get(hole)??last);
+      const nav=document.createElement('div');
+      nav.innerHTML='<button>Prev</button> '+(start+1)+'–'+Math.min(start+size,n)+' / '+n+' <button>Next</button>';
+      const [prev,next]=nav.querySelectorAll('button');
+      prev.disabled=!start;next.disabled=start===last;
+      const move=to=>{historyPages.set(hole,to);renderList();box.scrollTop=0;};
+      prev.onclick=()=>move(start-size);next.onclick=()=>move(start+size);
+      frag.appendChild(nav);
+    }
+    hole.surveys.slice(start,isSaaHole(hole)&&n>1500?start+size:n).forEach((s,j)=>{
+      const i=start+j;
       const row = document.createElement('div'); row.className = 'row' + (surveyWhen(s) ? '' : ' bad') + (s === corrSet ? ' cur' : '') + (s.excluded ? ' excl' : '');
       const w = surveyWhen(s), q = qaOf(s, i), bgs = (s === base ? '<span class="badge base">BASE</span>' : '') + (s === latestDated ? '<span class="badge latest">LATEST</span>' : '') + (hasCorr(s) ? '<span class="badge corr" title="Corrections stored">CORR</span>' : '') + (s.mark !== undefined ? `<span class="badge" style="background:transparent;color:var(--muted,#888);border:1px solid currentColor" title="GTILT survey mark '${esc(s.mark.trim() || 'blank')}' (instead of '*'). Kept unchanged when the log is saved.">${esc(s.mark.trim() || '–')}</span>` : '') + revBadge(s);
       row.innerHTML = `<input type="checkbox" id="c${i}" ${checked.has(s) ? 'checked' : ''}><label for="c${i}"><span class="dt">${i + 1}. ${w ? surveyShort(s) + '<span class="t">' + (atlasTime(s).slice(11)||surveyLabel(s).slice(-5)) + '</span>' : esc(surveyLabel(s))}</span>${bgs}</label><button title="Review: accept, exclude from analysis, flag, add a note" class="rv">⚑</button>${w ? '' : '<button class="sm fix" title="This survey has no valid date: set it">Fix date</button>'}<button class="bm" title="More: edit date/subheader, hide, delete" aria-label="Survey actions">⋯</button>`;
@@ -418,7 +437,7 @@ if (typeof document !== 'undefined') (function () {
   function qaOf(s, i) {
     if (qaCache.has(s)) return qaCache.get(s);
     let ref = qaRefCache.get(hole); if (!ref || ref.ver !== ver) { ref = { ver, v: qaRef(hole) }; qaRefCache.set(hole, ref); }
-    let q = null; try { q = qaSurvey(hole, s, hole.surveys.slice(0, i).reverse().find(x => !x.excluded) || null, ref.v); } catch (e) {} qaCache.set(s, q); return q;
+    let q = null; try { q = qaSurvey(hole, s, previousIncluded(hole.surveys,i), ref.v); } catch (e) {} qaCache.set(s, q); return q;
   }
   /* ---------- select surveys by period (one per month / quarter / year, chosen months) ---------- */
   function periodKey(d, p) {
@@ -1186,7 +1205,7 @@ if (typeof document !== 'undefined') (function () {
   function projectObj() {
     stash();
     const keep = ['colorMode', 'symbols', 'lw', 'layout', 'company', 'path', 'elev', 'rateUnit', 'rateDays', 'timeMono', 'corrField', 'showGeo', 'latest', 'other', 'latestOn', 'colA', 'colB'], pp = {}; keep.forEach(k => { pp[k] = prefs[k]; });
-    const P0 = { app: 'openTILT', version: 1, saved: new Date().toISOString(), active: li, plot: pp, holes: prefs.holes, logs: logs.map(L => ({ fileName: L.fileName, firstDepth: L.hole.firstDepth, nativeAtlas500:L.hole.nativeAtlas500, atlasMode:L.hole.atlasMode, atlasReview:L.hole.atlasReview, atlas:L.hole.surveys.map(s=>s.atlas||null), gtl: gtlText(L.hole, L.base, L.view), sensitivity: L.hole.surveys.map(s => s.sensitivity || null), base: L.hole.surveys.indexOf(L.base), checked: L.hole.surveys.map((s, i) => L.checked.has(s) ? i : -1).filter(i => i >= 0), view: L.view, env: L.env, spiral: L.hole.spiral || null, spiralOn: !!L.spiralOn })) };
+    const P0 = { app: 'openTILT', version: 1, saved: new Date().toISOString(), active: li, plot: pp, holes: prefs.holes, logs: logs.map(L => ({ fileName: L.fileName, firstDepth: L.hole.firstDepth, nativeAtlas500:L.hole.nativeAtlas500,dtPrecision:L.hole.dtPrecision, atlasMode:L.hole.atlasMode, atlasReview:L.hole.atlasReview, atlas:L.hole.surveys.map(s=>s.atlas||null), gtl: gtlText(L.hole, L.base, L.view), sensitivity: L.hole.surveys.map(s => s.sensitivity || null), base: L.hole.surveys.indexOf(L.base), checked: L.hole.surveys.map((s, i) => L.checked.has(s) ? i : -1).filter(i => i >= 0), view: L.view, env: L.env, spiral: L.hole.spiral || null, spiralOn: !!L.spiralOn })) };
     return P0;
   }
   function saveProject() {
@@ -1200,7 +1219,7 @@ if (typeof document !== 'undefined') (function () {
     Object.assign(prefs, P0.plot || {}); prefs.holes = Object.assign(prefs.holes || {}, P0.holes || {}); savePrefs();
     $('colorSel').value = prefs.colorMode; $('layoutSel').value = prefs.layout; $('symSel').value = prefs.symbols; if (typeof symSegSync === 'function') symSegSync(); CORR_FIELD.idx = Math.min(13, Math.max(0, (+prefs.corrField || 4) - 1));
     const first = logs.length;
-    for (const L of P0.logs) { let h; try { h = readGtl(L.gtl); } catch (e) { banner([`${L.fileName}: ${e.message}`]); continue; } if(L.nativeAtlas500===true && parseFloat(h.header[5])===0.25 && holeConst(h)===12500)h.nativeAtlas500=true; if(isSaaHole(h)){h.atlasMode=L.atlasMode;h.atlasReview=Array.isArray(L.atlasReview)?L.atlasReview:[];if(Array.isArray(L.atlas))h.surveys.forEach((s,i)=>{if(L.atlas[i]?.stamp===atlasTime(s))s.atlas=L.atlas[i];});} if (Number.isFinite(L.firstDepth) && L.firstDepth > 0 && !isSaaHole(h)) h.firstDepth = L.firstDepth; if (Array.isArray(L.sensitivity)) h.surveys.forEach((s,i) => {
+    for (const L of P0.logs) { let h; try { h = readGtl(L.gtl); } catch (e) { banner([`${L.fileName}: ${e.message}`]); continue; } if(L.nativeAtlas500===true && parseFloat(h.header[5])===0.25 && holeConst(h)===12500)h.nativeAtlas500=true; if(isSaaHole(h)){h.dtPrecision=L.dtPrecision==='classic'?'classic':'source';h.atlasMode=L.atlasMode;h.atlasReview=Array.isArray(L.atlasReview)?L.atlasReview:[];if(Array.isArray(L.atlas))h.surveys.forEach((s,i)=>{if(L.atlas[i]?.stamp===atlasTime(s))s.atlas=L.atlas[i];});} if (Number.isFinite(L.firstDepth) && L.firstDepth > 0 && !isSaaHole(h)) h.firstDepth = L.firstDepth; if (Array.isArray(L.sensitivity)) h.surveys.forEach((s,i) => {
       const pair = L.sensitivity[i];
       if (Array.isArray(pair) && pair.length === 2 && pair.every(x => x === null || typeof x === 'string')) s.sensitivity = pair;
     }); if (L.spiral) h.spiral = L.spiral; const lg = addLog(h, L.fileName, false); lg.base = h.surveys[L.base] || h.surveys[0]; lg.checked = new Set((L.checked || []).map(i => h.surveys[i]).filter(Boolean)); lg.view = L.view || { scales: {}, depth: null }; lg.env = L.env || null; lg.spiralOn = !!L.spiral && L.spiralOn !== false; }
@@ -1418,16 +1437,17 @@ if (typeof document !== 'undefined') (function () {
     if (!hole.ranges.length) { notify('Define at least one depth range first (Plot settings → Axes / scales, or Add as DT range in the monitoring summary).'); return; }
     const o = { rate: prefs.rateDays === 'prev' ? 'prev' : String(24 * (+prefs.rateDays || 1)), unit: prefs.rateUnit === 'yr' ? 'yr' : 'day', res: ptype==="rdt", all: true, dec: 2 };
     const body = `<div class="quick" style="gap:14px;flex-wrap:wrap"><label>Surveys <select id="t_all"><option value="1">All dated surveys</option><option value="0">Ticked surveys only</option></select></label>
+      ${atlas500(hole)?'<label>DT clock <select id="t_clock"><option value="classic">gTILT Classic (estimated)</option><option value="source">Source precision</option></select></label>':''}
       <label>Rate <select id="t_rate"><option value="24">gTILT Classic · 24-hour lookback</option><option value="prev">Latest increment</option><option value="168">7-day lookback</option><option value="720">30-day lookback</option><option value="2160">90-day lookback</option><option value="8760">365-day lookback</option></select></label>
       <label>Rate unit <select id="t_unit"><option value="day">mm/day</option><option value="yr">mm/year</option></select></label>
       <label><input type="checkbox" id="t_res"> Resultant (A and B combined)</label></div>
-      <div class="hint" style="margin:4px 0">Displacement of each depth range relative to its lower bound, measured from the baseline (${esc(surveyLabel(base))}), ${opt.corr || opt.cmp ? 'corrected' : 'raw'} data${opt.delta ? ', axes rotated' : ''}. ${opt.native?'Classic comparison ignores calibration and depth adjustment. Latest increment uses native clock precision.':''} Days use recorded start times without daylight-saving shifts. Assumed noon and parsed legacy times need review. Match the rate setting on your gTILT export. <span id="t_classic">Classic uses the previous increment at gaps of 24 h or more. For shorter gaps it fits earlier readings to estimate the position 24 h ago. Before 48 h of history, all available prior readings are used, with the first interval as a fallback.</span></div>
-      <div id="t_warn" hidden style="background:#fff4cf;color:#694600;padding:8px"></div><div class="scroll" style="max-height:58vh"><table class="sumtbl" id="t_tbl"></table></div><div class="hint" id="t_msg" style="margin-top:4px"></div>`;
+      <div class="hint" style="margin:4px 0">Displacement of each depth range relative to its lower bound, measured from the baseline (${esc(surveyLabel(base))}), ${opt.corr || opt.cmp ? 'corrected' : 'raw'} data${opt.delta ? ', axes rotated' : ''}. ${opt.native?'Classic comparison ignores calibration and depth adjustment.':''} ${atlas500(hole)?'Start shows the original time. Classic estimates elapsed time and rates from GTL minutes and rounded days. Source uses all available digits. Save the project to retain this choice.':'Days use recorded start times without daylight-saving shifts.'} Assumed noon and parsed legacy times need review. Match the rate setting on your gTILT export. <span id="t_classic">Classic uses the previous increment at gaps of 24 h or more. For shorter gaps it fits earlier readings to estimate the position 24 h ago. Before 48 h of history, all available prior readings are used, with the first interval as a fallback.</span></div>
+      <div id="t_pages" hidden><button id="t_prev">Previous</button> <span id="t_page"></span> <button id="t_next">Next</button> · Exports include all selected rows</div><div id="t_warn" hidden style="background:#fff4cf;color:#694600;padding:8px"></div><div class="scroll" style="max-height:58vh"><table class="sumtbl" id="t_tbl"></table></div><div class="hint" id="t_msg" style="margin-top:4px"></div>`;
     const d = dialog('Displacement vs time table', body, [{ label: 'Close' },{label:'Other tables',onclick:()=>{d.close();tabulateDialog('review');return false}},
       { label: 'Copy (Excel)', onclick: () => { copyText(toRows().map(r => r.join('\t')).join('\n'), { say: () => d.say('Copied to the clipboard. Paste into Excel or Word.') }); return false; } },
       {label:'Print / PDF',onclick:function printTime(){
           const w=window.open('','_blank');if(!w){d.say('Allow the print window.');return false}
-          const basis=d.q('#t_rate').selectedOptions[0].textContent;
+          const basis=d.q('#t_rate').selectedOptions[0].textContent+(atlas500(hole)?' · '+arrayClockLabel(hole):'');
           const title=[holeName(hole),holeSite(hole),'Baseline '+surveyLabel(base),'Sensitivity '+holeConst(hole),basis,'Corrections '+(opt.native?'Classic (Cal off)':opt.corr?'on':'off'),'Depth '+(opt.cmp?'on':'off'),'Spiral '+(opt.spiral?'on':'off'),'Rotation '+(opt.delta||0)+'°'].map(v=>esc(String(v))).join(' · ');
           const pages=(o.res?['a','b','res']:['a','b']).map((k,j)=>{
             const z=T.zones,cols=z.map(x=>'<th>'+esc(x.label)+'</th>').join('');
@@ -1446,21 +1466,22 @@ if (typeof document !== 'undefined') (function () {
     const increments=()=>isSaaHole(hole)&&o.rate==='prev';
     const seconds=i=>i?(T.t[i]-T.t[i-1])/1000:null;
     const change=(values,i)=>i&&seconds(i)>0?f(values[i]-values[i-1],3):'';
-    const heads = () => { const u = o.unit === 'yr' ? 'mm/yr' : 'mm/day', cols = ['Date', 'Start', 'Days']; if(increments())cols.push('Interval (s)'); T.zones.forEach(z => { cols.push(`${z.label} A (mm)`, `${z.label} B (mm)`); if (o.res) cols.push(`${z.label} Resultant (mm)`); if(increments())for(const k of (o.res?['A','B','Resultant']:['A','B']))cols.push(z.label+' '+k+' change (mm)'); cols.push(`${z.label} A rate (${u})`, `${z.label} B rate (${u})`); if (o.res) cols.push(`${z.label} Resultant rate (${u})`); if (AL) cols.push(`${z.label} vs your levels`); }); return cols; };
-    const bodyRows = () => T.S.map((s, i) => { const w = surveyWhen(s), r = [`${w.getFullYear()}-${String(w.getMonth() + 1).padStart(2, '0')}-${String(w.getDate()).padStart(2, '0')}`, dtClock(s).label, f(T.days[i], isSaaHole(hole)?6:2)]; if(increments())r.push(seconds(i)??''); T.zones.forEach(z => { r.push(f(z.a[i], 3), f(z.b[i], 3)); if (o.res) r.push(f(z.res[i], 3)); if(increments())for(const k of (o.res?['a','b','res']:['a','b']))r.push(change(z[k],i)); r.push(fr(z.ra[i]), fr(z.rb[i])); if (o.res) r.push(fr(z.rr[i])); if (AL) r.push(stat(z, i)); }); return r; });
+    const heads = () => { const u = o.unit === 'yr' ? 'mm/yr' : 'mm/day', cols = ['Date', 'Start', atlas500(hole)?'Days · '+arrayClockLabel(hole):'Days']; if(increments())cols.push('Interval (s)'); T.zones.forEach(z => { cols.push(`${z.label} A (mm)`, `${z.label} B (mm)`); if (o.res) cols.push(`${z.label} Resultant (mm)`); if(increments())for(const k of (o.res?['A','B','Resultant']:['A','B']))cols.push(z.label+' '+k+' change (mm)'); cols.push(`${z.label} A rate (${u})`, `${z.label} B rate (${u})`); if (o.res) cols.push(`${z.label} Resultant rate (${u})`); if (AL) cols.push(`${z.label} vs your levels`); }); return cols; };
+    const bodyRows = (start=0,end=T.S.length) => T.S.slice(start,end).map((s, j) => { const i=start+j,w = surveyWhen(s), r = [`${w.getFullYear()}-${String(w.getMonth() + 1).padStart(2, '0')}-${String(w.getDate()).padStart(2, '0')}`, dtClock(s).label, f(T.days[i], isSaaHole(hole)?6:2)]; if(increments())r.push(seconds(i)??''); T.zones.forEach(z => { r.push(f(z.a[i], 3), f(z.b[i], 3)); if (o.res) r.push(f(z.res[i], 3)); if(increments())for(const k of (o.res?['a','b','res']:['a','b']))r.push(change(z[k],i)); r.push(fr(z.ra[i]), fr(z.rb[i])); if (o.res) r.push(fr(z.rr[i])); if (AL) r.push(stat(z, i)); }); return r; });
     const toRows = () => [heads()].concat(bodyRows());
     const gtiltOut = () => {      // layout of GTILT's own GTILT.OUT (rates per day, based on the chosen lookback), A then B
       const pad = (s, n) => String(s).padStart(n), out = [];
       ['A', 'B'].forEach((L, c) => {
+        if(atlas500(hole))out.push('DT clock '+arrayClockLabel(hole));
         out.push('INCLINOMETER TIME PLOT COORDINATES', o.rate === 'prev' ? 'Rates based on latest increment' : o.rate === '24' ? 'Rates based on 24-hour lookback' : `Rates based on ${(+o.rate) / 24}-day lookback`, `Hole No. ${holeName(hole)}        Direction ${L}`, '', (isSaaHole(hole)?'Date       Start         Days    ':'Date       Days       ') + 'Displacement'.padEnd(12 + 12 * 3) + 'Rate per day', (isSaaHole(hole)?'YYYY-MM-DD hh:mm:ss       Elapsed     ':'YYYY-MM-DD       Elapsed ') + [1, 2, 3].map(k => 'Zone ' + k).join('    ') + '      ' + [1, 2, 3].map(k => 'Zone ' + k).join('    '), (isSaaHole(hole)?' '.repeat(33):' '.repeat(20)) + T.zones.map(z => pad(z.label.replace(' m', ''), 12)).join(''), '');
         const key = c ? 'b' : 'a', rk = c ? 'rb' : 'ra';
-        T.S.forEach((s, i) => { const w = surveyWhen(s), dt = `${w.getFullYear()}-${String(w.getMonth() + 1).padStart(2, '0')}-${String(w.getDate()).padStart(2, '0')}`; let line = (isSaaHole(hole)?dt+' '+dtClock(s).label+pad(f(T.days[i],6),14):dt + pad(f(T.days[i], T.days[i] < 1000 ? 2 : 0), 10)) + pad('', 0); for (let k = 0; k < 3; k++) line += pad(T.zones[k] ? f(T.zones[k][key][i], 3) : '0.000', 12); for (let k = 0; k < 3; k++) line += pad(T.zones[k] && isFinite(T.zones[k][rk][i]) ? (T.zones[k][rk][i]).toFixed(4).replace(/^(-?)0\./, '$1.') : '.0000', 12); out.push(line); });
+        T.S.forEach((s, i) => { const w = surveyWhen(s), dt = `${w.getFullYear()}-${String(w.getMonth() + 1).padStart(2, '0')}-${String(w.getDate()).padStart(2, '0')}`; let line = (isSaaHole(hole)?dt+' '+dtClock(s).label+pad(f(T.days[i],6),14):dt + pad(f(T.days[i], T.days[i] < 1000 ? 2 : 0), 10)) + pad('', 0); for (let k = 0; k < 3; k++) line += pad(T.zones[k] ? f(T.zones[k][key][i], 3) : '0.000', 12); for (let k = 0; k < 3; k++) line += pad(T.zones[k] && isFinite(T.zones[k][rk][i]) ? (T.zones[k][rk][i]).toFixed(4).replace(/^(-?)0\./, '$1.') : (atlas500(hole)&&i&&T.zones[k]?'':'.0000'), 12); out.push(line); });
         out.push('', '');
       });
       return out.join('\r\n');
     };
     const draw = () => {
-      compute(); const hd = heads(), rows = bodyRows(), offset=increments()?4:3, per=(hd.length-offset)/T.zones.length;
+      compute(); const hd = heads(), offset=increments()?4:3, per=(hd.length-offset)/T.zones.length;
       const short=increments()?T.t.filter((_,i)=>i&&seconds(i)>0&&seconds(i)<86400).length:0;
       const shortest=short?T.t.reduce((s,_,i)=>seconds(i)>0?Math.min(s,seconds(i)):s,Infinity):0;
       const scale=o.unit==='yr'?365.25:1;
@@ -1469,9 +1490,29 @@ if (typeof document !== 'undefined') (function () {
       d.q('#t_classic').hidden=o.rate!=='24';
       let h1 = '<tr><th rowspan="2">Date</th><th rowspan="2">Start</th><th rowspan="2">Days</th>' + (increments()?'<th rowspan="2">Interval (s)</th>':'') + T.zones.map(z => `<th colspan="${per}" style="text-align:center;border-left:2px solid #ccd">Depth ${z.label}</th>`).join('') + '</tr><tr>';
       T.zones.forEach(() => { const u = o.unit === 'yr' ? '/yr' : '/day'; h1 += `<th style="border-left:2px solid #ccd">A mm</th><th>B mm</th>${o.res ? '<th>Res. mm</th>' : ''}${increments()?'<th>ΔA mm</th><th>ΔB mm</th>'+(o.res?'<th>ΔRes. mm</th>':''):''}<th>A rate${u}</th><th>B rate${u}</th>${o.res ? '<th>Res. rate' + u + '</th>' : ''}${AL ? '<th>vs your levels</th>' : ''}`; }); h1 += '</tr>';
-      d.q('#t_tbl').innerHTML = h1 + rows.map(r => '<tr>' + r.map((v, i) => `<td class="n"${i >= offset && (i - offset) % per === 0 ? ' style="border-left:2px solid #ccd"' : ''}>${v}</td>`).join('') + '</tr>').join('');
-      d.q('#t_msg').textContent = `${rows.length} surveys, ${T.zones.length} depth range(s). ${T.t.some((x,i)=>i && x<=T.t[i-1])?'Repeated plot times. Review blank rates and start clocks.':'Change the ranges in Plot settings → Axes / scales.'}`;
+      const n=T.S.length, size=500;
+      let start=0;
+      d.q('#t_pages').hidden=n<=size;
+      const showPage=()=>{
+        d.q('#t_page').textContent=(start+1)+'–'+Math.min(start+size,n)+' of '+n;
+        d.q('#t_prev').disabled=start===0;
+        d.q('#t_next').disabled=start+size>=n;
+        d.q('#t_tbl').parentElement.scrollTop=0;
+        d.q('#t_tbl').innerHTML = h1 + bodyRows(start,start+size).map(r => '<tr>' + r.map((v, i) => `<td class="n"${i >= offset && (i - offset) % per === 0 ? ' style="border-left:2px solid #ccd"' : ''}>${v}</td>`).join('') + '</tr>').join('');
+      };
+      d.q('#t_prev').onclick=()=>{start-=size;showPage();};
+      d.q('#t_next').onclick=()=>{start+=size;showPage();};
+      showPage();
+      d.q('#t_msg').textContent = `${n} surveys, ${T.zones.length} depth range(s). ${T.t.some((x,i)=>i && x<=T.t[i-1])?'Repeated plot times. Review blank rates and start clocks.':'Change the ranges in Plot settings → Axes / scales.'}`;
     };
+    if(atlas500(hole)){
+      const clock=d.q('#t_clock');
+      clock.value=hole.dtPrecision==='classic'?'classic':'source';
+      clock.onchange=()=>{
+        hole.dtPrecision=clock.value;
+        dirty=true;ver++;record();render();draw();
+      };
+    }
     d.q('#t_all').onchange = e => { o.all = e.target.value === '1'; draw(); };
     d.q('#t_rate').onchange = e => { o.rate = e.target.value; prefs.rateDays = o.rate === 'prev' ? 'prev' : String(+o.rate / 24); savePrefs(); render(); draw(); };
     d.q('#t_unit').onchange = e => { o.unit = e.target.value; draw(); };
@@ -2035,6 +2076,7 @@ if (typeof document !== 'undefined') (function () {
     }
     const created=!target;
     if(!target)target=atlasLog(name,p,mode);
+    if(created&&atlas500(target))target.dtPrecision='classic';
     const plan=atlasPlan(target,p,name,mode);
     const added=applyAtlas(target,p,name,mode,choice.idx);
     if(created&&added.length)addLog(target,fileStem(name)+'.gtl',false);
@@ -2179,7 +2221,7 @@ if (typeof document !== 'undefined') (function () {
           let L = tgt(it), made = false;
           if (it.t === 'new' && it.kind === 'csv') L = logs.slice(nBefore).find(log => holeName(log.hole) === it.csvName);
           if(it.t==='new' && it.kind==='saa') L=logs.slice(nBefore).find(log=>log.fileName===fileStem(it.name)+'.gtl');
-          if (it.t === 'new' && !L) { const h = it.kind === 'csv' ? newMetricCsvLog(it.imp,it.csvName) : atlasLog(it.name,it.Pp,it.mode); logs.push({ hole: h, base: initialSurvey(h), checked: new Set(), dirty: true, fileName: (it.csvName || fileStem(it.name)) + '.gtl', view: { scales: viewFromFile(h), depth: null }, ghosts: [], corrSet: null, spiralOn: false, env: null }); L = logs[logs.length - 1]; it.t = String(logs.length - 1); made = true; }
+          if (it.t === 'new' && !L) { const h = it.kind === 'csv' ? newMetricCsvLog(it.imp,it.csvName) : atlasLog(it.name,it.Pp,it.mode); if(atlas500(h))h.dtPrecision="classic"; logs.push({ hole: h, base: initialSurvey(h), checked: new Set(), dirty: true, fileName: (it.csvName || fileStem(it.name)) + '.gtl', view: { scales: viewFromFile(h), depth: null }, ghosts: [], corrSet: null, spiralOn: false, env: null }); L = logs[logs.length - 1]; it.t = String(logs.length - 1); made = true; }
           if (it.t === 'new' && L) { made = true; it.t = String(logs.indexOf(L)); }
           if (!made && !before.has(L)) before.set(L, { hole: cl(L.hole), base: L.hole.surveys.indexOf(L.base), checked: L.hole.surveys.map((x, i) => (L.checked.has(x) ? i : -1)).filter(i => i >= 0), dirty: L.dirty });
           const added = [], oldReviews=L.hole.atlasReview?.length||0;
@@ -2274,6 +2316,7 @@ if (typeof document !== 'undefined') (function () {
       if(h.nativeAtlas500 && initialSurvey(h)!==h.surveys[0])h.warnings.push('Undated zero placeholder retained. The first dated survey is the baseline.');
       if(h.nativeAtlas500)h.warnings.push('Confirmed native 500 mm profile. Save a project to remember the spacing.');
     }
+    if(atlas500(h))h.dtPrecision='classic';
     addLog(h,f.name);if(!quiet)banner(h.warnings);return h;
   }
   async function openFiles(fs) { const notes = []; bulkLoad = fs.length > 3; try { for (const f of fs) { const h = await openFile(f, true); if (h) h.warnings.forEach(w => notes.push((fs.length > 1 ? f.name + ': ' : '') + w)); else notes.push(`${f.name}: could not be opened (${lastLoadErr || 'not a GTILT-format log'}), skipped.`); } } finally { if (bulkLoad) { bulkLoad = false; if (logs.length) activate(logs.length - 1); if (logs.length >= 4) setTimeout(siteOverview, 50); } } if (fs.length) banner(notes); }

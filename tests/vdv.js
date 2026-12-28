@@ -121,6 +121,21 @@ async function importChecks() {
   assert.equal(vdv.vdvAtlas(file({before:[banner()],rows:[...frames,[frames[0][0],frames[1][1],frames[1][2]]]}),name,[info()]).nOk,2)
   const held=(re,t=text,i=[info()],n=name)=>assert.throws(()=>vdv.vdvAtlas(t,n,i),re)
   held(/multiple arrays/,text,[info(s=>s.replace('Sernums: 800001','Sernums: 800002,800001'))])
+  const shared=info().split('\r\n').map(line=>{
+    if(line.startsWith('SAA Sernums:'))return 'SAA Sernums: 800002,800001'
+    if(/^(Reference|Vertical|Azimuth|is_xz|.* SET:)/.test(line)){
+      const [k,v]=line.split(': ')
+      const other=k==='Reference = FAR'?'0':k==='Cyclical Installation SET'?'False':v
+      return k+': '+other+', '+v
+    }
+    return line
+  }).join('\r\n')
+  assert.deepEqual(vdv.vdvAtlas(text,name,[shared]).datasets,p.datasets)
+  held(/FAR/,text,[shared.replace('800002,800001','800001,800002')])
+  held(/repeated/,text,[shared.replace('800002,800001','800001,800001')])
+  held(/incomplete/,text,[shared.replace('Offset: 0, 0','Offset: 0')])
+  held(/more than one/,text,[shared,info()])
+  held(/disagrees/,text,[shared.replace('False, True','True, False')])
   held(/add the saa_export_info/,text,[]); held(/more than one/,text,[info(),info(s=>s+'x')])
   held(/add the saa_export_info/,text,[info(s=>s.replace(/800001/g,'800002'))])
   held(/FAR/,text,[info(s=>s.replace('FAR: 1','FAR: 0'))]); held(/vertical/,text,[info(s=>s.replace('Vertical: 1','Vertical: 0'))])

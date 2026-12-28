@@ -394,6 +394,14 @@ console.log('Passed Classic clock transition, duplicate time, placement and Exce
   assert.equal(last.classicSeconds,168.75)
   assert.equal(last.classicRate,512)
   assert(last.clockMatch)
+  const legacy={...log,dtPrecision:'classic'}
+  const classicTable=core.dtTable(legacy,start,opt,[start,end,minuteLater],ranges,.001)
+  assert.equal(classicTable.t[0],classicTable.t[1])
+  assert(Number.isNaN(classicTable.zones[0].ra[1]))
+  assert.equal(classicTable.t[2]-classicTable.t[1],168750)
+  assert.deepEqual(classicTable.zones[0].a.slice(0,2),t.zones[0].a)
+  const source=core.dtTable({...legacy,dtPrecision:'source'},start,opt,[start,end],ranges,.001)
+  assert.deepEqual(source,t)
   const placeholder={...start,head:['000000','']}
   log.surveys.unshift(placeholder)
   assert.equal(core.initialSurvey(log),start)
