@@ -4,11 +4,15 @@
 
 The P3.2A–C release is on main at ed05150. The new offline comparison tool and tests do not change the app's import mapping. Run `node tests/orientation.js` alongside the three existing suites. The asymmetric test cases cover both quarter turns, re-referencing, zero movement, reflected axes, ambiguous inputs and reversed hold indices.
 
-On private copies of three FAR histories, computed transformations passed 319,962 signed quarter-turn vertex checks and 159,981 reversed-reference vertex checks. Resultants independently summed from previously saved native GTL faces matched at 45,080 vertices. The two existing paired exports passed the control comparison with all 245 holds intact. These are mathematical checks. The manufacturer's NEAR and rotated exports and native gTILT interpretation still need verification.
+Raw2Data 5.27.0 reproduced the FAR control byte for byte. Independent gTILT and VDV exports at NEAR zero and FAR +90 each passed 1,184 surveys (69,856 vertices). At NEAR, reverse the vertices and subtract the new reference on all three axes, keeping signed Z. At +90 the export is (Y, -X, Z). Maximum resultant displacement differences were below 0.00003 mm for NEAR and zero for rotation. The offline checker now rejects the opposite turn and a reflected Z.
+
+GTILT PLUS imported each processed gTILT file separately. Reversing NEAR vertex order before Classic face generation, without subtracting the origin again, matched all 274,688 native face values per file. With the known 500 mm profile explicitly selected, cumulative A and B from saved GTLs matched both native coordinate tables at all 59 depths across 1,183 non-baseline surveys per file. Resultants matched magnitudes derived from those A/B tables. GTL clocks are minute-only, so compare full ordered histories and preserve source seconds separately.
+
+The third FAR control passed 1,155 paired surveys. Forty one-count differences among 87,780 segment-axis values gave a 0.01 mm peak with the initial baseline and 0.02 mm with a middle baseline, which flagged 27 surveys. Keep the 0.01 mm review threshold and all 245 holds on the first array. These tests do not establish physical NEAR installation behavior or DT rates.
 
 1. Keep each processed export and its settings separate. On the same installation and time span, change only the reference end for NEAR at zero degrees or only the azimuth for FAR at 90 degrees. Confirm units, reference flag, azimuth, five-decimal precision, adjustment and time basis manually.
 2. Run `node tools/check-orientation.cjs near FAR.dat NEAR.dat NEAR-VDV.dat` and repeat with `rot90` and its corresponding files. Use `control` with the original FAR file as both gTILT inputs for the third FAR pair. The tool compares processed 500 mm data only. It reports candidate transformations, checks signed coordinates and resultant displacement, and excludes held frames from orientation scoring. A nonzero exit requires investigation.
-3. Compare with native GTL imports and coordinate tables before enabling a mapping. Keep physical NEAR verification separate. Never release existing holds based on this comparison.
+3. Next compare DT tables at matched rounded clocks and test repeated minutes. Preview any proposed importer change before deployment. Keep physical NEAR verification separate. Never release existing holds based on this comparison.
 
 ### P3.2A–C on main
 
@@ -18,7 +22,7 @@ Built from a7ca953. The earlier P3.2 comparison below used the first and middle 
 
 Use the original .opentilt project for paired updates. GTL alone lacks the source coordinates needed to resolve one-count conflicts. Apply review-only batches and save the project to retain evidence. Missing gTILT settings require manual selection of the mapping. Contradictory settings block import. For SAAV latest-increment DT tables, check seconds and measured change before interpreting normalized rates. The .OUT layout remains unchanged.
 
-Keep all geometry holds. P3.3 verification is in progress. NEAR and rotation remain unverified. Synthetic rotation checks do not establish vendor behavior.
+Keep all geometry holds. P3.3 verification is in progress. See the processed export checks above. The live mapping remains unchanged.
 
 **Checkpoint — P3.1D preview.** Plot and table checks cover processed Atlas_3, vertical FAR, zero azimuth offset and 500 mm segments. P3.2 VDV import is live. See the P3.2 status below. Next is P3.3. Physical NEAR, rotation and general engineering acceptance remain open. No raw conversion.
 
@@ -67,7 +71,7 @@ Only one combination of unit, sign, order and axis matched each pair. Array 1 wa
 
 ### Next steps
 
-1. **P3.3 geometry.** With the owner's permission, export NEAR and rotated versions of a private array in Raw2Data. Use them to verify reversed order, a 90-degree rotation and the resultant. Keep refusing settings that have no paired check. Add a third array as another FAR check.
+1. **P3.3 geometry.** See the verification results above. Keep unsupported settings blocked pending separate validation and owner preview.
 2. **P3.4 long histories.** Test the larger private arrays, survey selection, incremental updates and speed. Fix the case where a GTL reopened without its project reports one-count VDV differences as conflicts.
 3. **P3.5 array diagnostics.** Show held segments, gaps, sudden steps and temperature where available. Keep all holds until the owner reviews them.
 4. **P3.6 reports.** Compare VDV and gTILT-template figures, tables and PDF pages with native gTILT, including page order. Add manual SI overlays only after checking datum and orientation.

@@ -63,8 +63,10 @@ function compareOrientation(mode, reference, candidate, vdv) {
     }
   }
   const matches=models.filter(m=>!m.errors), m=matches[0]
+  // Raw2Data positive azimuth is clockwise. NEAR reverses vertex order
+  // and translates all three coordinates, retaining the signed Z difference.
   const consistent=matches.length===1 && m.reverse===reversed &&
-    (mode==='rot90'?Math.abs(m.turn)===90&&m.zSign===1:mode==='control'?m.turn===0&&m.zSign===1:true) &&
+    m.turn===(mode==='rot90'?-90:0) && m.zSign===1 &&
     !failures && !holdDisagreements && maxResultantMm<=Math.SQRT2*0.000030002
   return {mode,surveys:rows.length,held,eligible:valid.length,vertices,holdDisagreements,
     templateFailures:failures,maxResultantMm,matches,best:models.sort((a,b)=>a.errors-b.errors)[0],consistent}
