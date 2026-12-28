@@ -3,11 +3,23 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
 function run() {
+  const frame={cid:'test',sx:x=>x,sy:y=>y}, style={color:'black',width:1,marker:'sq'};
+  for(const gap of [[0,1,NaN,3,4],[0,1,null,3,4]]){
+    for(const [x,y] of [[gap,[0,1,2,3,4]],[[0,1,2,3,4],gap]]){
+      const svg=drawSeries(frame,style,x,y);
+      assert.doesNotMatch(svg,/NaN|Infinity|undefined/);
+      assert.deepEqual([...svg.matchAll(/points="([^"]+)"/g)].map(m=>m[1]),['0.0,0.0 1.0,1.0','3.0,3.0 4.0,4.0']);
+    }
+  }
+  assert.equal(drawSeries(frame,style,[NaN],[0]),'');
   const near=(x,y)=>assert.ok(Math.abs(x-y)<1e-9,x+' vs '+y);
   const h={header:['TEST & <1>','','','','M','0.5','0','9','','','','12500'],surveys:[]};
   const make=date=>({head:[date,'1200',...Array(14).fill('')],data:Array.from({length:9},(_,i)=>[10*i,0,0,0])});
   const b=make('01012020'),s=make('01022020');
   h.surveys=[b,s];
+  const zero=profilePage({hole:h,base:b,sets:[s],opt:newOpt(),col:0,kind:'res',P:{azBase:0}});
+  assert.doesNotMatch(zero,/NaN|Infinity|undefined/);
+  assert.match(zero,/Azimuth/);
   for (const v of ['2,,.2','2,.1,2,.3','3,.1,2,.2','1.5,.5','0,1','2,3.4.5','1,2,'.repeat(9)+'10,1']) assert.equal(parsePattern(v),null);
   near(compressionAt(parsePattern('1,-1,9,0'),1),-1);
   near(compressionAt(parsePattern('5,.4'),9),.4);

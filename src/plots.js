@@ -96,9 +96,19 @@ function framePanel(o) {
   return { g, sx, sy, cid, x, w, y, h: o.h };
 }
 function drawSeries(fp, s, X, Y) {
+  // Undefined azimuths and unavailable rates split the trace at that depth or time.
+  let g = '', start = 0;
+  for (let i = 0; i <= X.length; i++) {
+    if (i < X.length && Number.isFinite(X[i]) && Number.isFinite(Y[i])) continue;
+    if (start < i) g += drawRun(fp, s, X.slice(start, i), Y.slice(start, i));
+    start = i + 1;
+  }
+  return g;
+}
+function drawRun(fp, s, X, Y) {
   const pts = X.map((v, i) => fp.sx(v).toFixed(1) + ',' + fp.sy(Y[i]).toFixed(1));
   let g = `<g clip-path="url(#${fp.cid})"><polyline fill="none" stroke="${s.color}" stroke-width="${s.width}" ${s.opacity ? `stroke-opacity="${s.opacity}"` : ''} ${s.dash ? `stroke-dasharray="${s.dash}"` : ''} stroke-linejoin="round" points="${pts.join(' ')}"/>`;
-  if (s.marker) for (const p of pts) { const c = p.indexOf(','); g += mark(s.marker, +p.slice(0, c), +p.slice(c + 1), s.color, s.last ? 2.8 : 2.6); }
+  if (s.marker) for (const p of pts) { const c = p.indexOf(','); g += mark(s.marker, +p.slice(0, c), +p.slice(c + 1), s.color, s.radius ?? (s.last ? 2.8 : 2.6)); }
   return g + '</g>';
 }
 function bracket(x, y1, y2, color, dir) { return `<path d="M${x - 5 * dir},${y1}H${x}V${y2}H${x - 5 * dir}" fill="none" stroke="${color}" stroke-width="1.3"/>`; }
@@ -293,11 +303,8 @@ function timePage(ctx) {
   let g = fp.g;
   if (y0 < 0 && y1 > 0) g += `<line x1="${x}" x2="${x + w}" y1="${fp.sy(0)}" y2="${fp.sy(0)}" stroke="#bbb" stroke-width="0.7" stroke-dasharray="2 3"/>`;
   series.forEach(s => {
-    const pts = [], X = [], Y = [];
-    times.forEach((t, i) => { if (isFinite(s.v[i])) { X.push(t); Y.push(s.v[i]); } });
-    g += `<g clip-path="url(#${fp.cid})"><polyline fill="none" stroke="${s.color}" stroke-width="1.2" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''} points="${X.map((t, i) => fp.sx(t).toFixed(1) + ',' + fp.sy(Y[i]).toFixed(1)).join(' ')}"/>`;
-    if (X.length <= 80) X.forEach((t, i) => { g += mark(s.marker, +fp.sx(t).toFixed(1), +fp.sy(Y[i]).toFixed(1), s.color, 3); });
-    g += '</g>';
+    const marker = s.v.filter(Number.isFinite).length <= 80 ? s.marker : null;
+    g += drawSeries(fp, { ...s, width: 1.2, marker, radius: 3 }, times, s.v);
   });
   AL.forEach((a, i) => { for (const sg of [1, -1]) { const py = fp.sy(sg * a.lv); if (py < top || py > top + hgt) continue; g += `<line x1="${x}" x2="${x + w}" y1="${py}" y2="${py}" stroke="${a.color || '#c0392b'}" stroke-width="1" stroke-dasharray="7 4" stroke-opacity="${sg > 0 ? 0.9 : 0.5}"/>`; if (sg > 0) g += `<text x="${x + w - 4}" y="${py - 3}" text-anchor="end" font-size="9.5" fill="${a.color || '#c0392b'}">${esc(a.label || 'Level')} ${+(+a.level).toPrecision(3)} ${kind === 'rate' ? (P.rateUnit === 'yr' ? 'mm/yr' : 'mm/day') : 'mm'}</text>`; } });
   const evs = (P.events || []).map(e => ({ t: Date.parse(e.date), text: e.text })).filter(e => isFinite(e.t) && e.t >= xd[0] && e.t <= xd[1]);
