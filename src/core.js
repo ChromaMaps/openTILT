@@ -473,7 +473,8 @@ function atlasFaces(d) {
   });
 }
 function atlasProfile(p) {
-  return p.segMm===500 && p.datasets.every(d=>d.ref===1 && d.seg===500) ? 'GT500' : '';
+  return p.segMm===500 && p.datasets.every(d=>d.ref===1 && d.seg===500 &&
+    (!d.ok || (d.x[0]===0 && d.y[0]===0 && d.z[0]===0 && d.z.every((z,i)=>!i||z>d.z[i-1])))) ? 'GT500' : '';
 }
 function atlasLog(name,p,mode) {
   const h=newHoleFromSaa(fileStem(name),p.npoints-1,p.segMm,SAA_C_DEFAULT,'Measurand SAA');
@@ -494,7 +495,60 @@ function sameAtlas(a,b) {
   }
   return a.ref===b.ref && a.seg===b.seg && ['x','y','z'].every(k=>a[k]?.length===b[k].length && b[k].every((v,i)=>a[k][i]===v));
 }
-function atlasPlan(h,p,name,mode) {
+// Compare Classic positions in integer hundredths of a millimetre. A change of
+// baseline subtracts two rounding errors, so a one-count match is not a bound.
+function atlasRounding(pairs,baseline) {
+  if(!pairs.length)return null;
+  const ref=pairs.find(r=>r.stamp===baseline)||pairs.reduce((a,b)=>a.stamp<b.stamp?a:b);
+  const low=[],high=[],flags=new Map(),peaks=new Map();
+  let span=0,peak=0,changed=0,worst=null;
+  for(const row of pairs){
+    let ax=0,ay=0,bx=0,by=0,u=0,v=0,w=0,z=0,max=0,point=null;
+    for(let j=row.a.length-1;j>=0;j--){
+      const net=(r,k)=>r[j][k]-r[j][k+1];
+      ax+=net(row.a,0);ay+=net(row.a,2);bx+=net(row.b,0);by+=net(row.b,2);
+      u+=net(ref.a,0);v+=net(ref.a,2);w+=net(ref.b,0);z+=net(ref.b,2);
+      const dx=ax-bx,dy=ay-by;
+      for(const [k,e] of [[2*j,dx],[2*j+1,dy]]){
+        if(!low[k]||e<low[k].e)low[k]={e,stamp:row.stamp};
+        if(!high[k]||e>high[k].e)high[k]={e,stamp:row.stamp};
+        if(high[k].e-low[k].e>span){
+          span=high[k].e-low[k].e;
+          worst={axis:k%2?'B':'A',depth:j/2,times:[low[k].stamp,high[k].stamp].sort()};
+        }
+      }
+      const compare=(axis,stored,incoming)=>{
+        const error=Math.abs(stored-incoming);
+        if(error>max){
+          max=error;
+          point={axis,depth:j/2,stored:stored/100,incoming:incoming/100};
+        }
+      };
+      compare('A',ax-u,bx-w);
+      compare('B',ay-v,by-z);
+      compare('resultant',Math.hypot(ax-u,ay-v),Math.hypot(bx-w,by-z));
+    }
+    if(max>1e-8){changed++;peaks.set(row.index,point);}
+    if(max>1+1e-8)flags.set(row.index,max/100);
+    peak=Math.max(peak,max);
+  }
+  return {baseline:ref.stamp,fallback:ref.stamp!==baseline,count:pairs.length,changed,span:span/100,peak:peak/100,flags,peaks,worst};
+}
+// Retain the actual face values for human reconciliation. Even a one-count
+// difference could be an edit when only a GTL remains.
+function atlasFaceChanges(saved,incoming) {
+  const changes=[];
+  saved.forEach((row,j)=>{
+    for(const k of [0,2]){
+      const next=incoming[j];
+      if(row[k]===next[k]&&row[k+1]===next[k+1])continue;
+      changes.push({axis:k?'B':'A',depth:j/2+0.25,stored:row.slice(k,k+2),incoming:next.slice(k,k+2)});
+    }
+  });
+  return changes;
+}
+function atlasPlan(h,p,name,mode,baseline) {
+  const pairs=[],countOnly=new Set(),faceChanges=new Map(),ambiguous=new Set();
   const serial=saaSerialOf(name), exact=new Map(), minutes=new Set(), fresh=[], conflicts=[], duplicates=[];
   if (!['GT500','top','base'].includes(mode) || (mode==='GT500' && !atlasProfile(p))) throw Error('Confirm an import convention for this array.');
   if (h) {
@@ -506,22 +560,58 @@ function atlasPlan(h,p,name,mode) {
     if (serial && ids.size && (ids.size!==1 || !ids.has(serial))) throw Error('Array serial mismatch.');
     for (const s of h.surveys) {
       const t=atlasTime(s);
-      if (t) exact.set(t,s);
+      if (t) {
+        if(exact.has(t))ambiguous.add(t);
+        exact.set(t,s);
+      }
       else minutes.add(s.head[0].trim()+surveyTime(s).padStart(4,'0'));
     }
   }
   p.datasets.forEach((d,i)=>{
     if(!d.ok)return;
     const prev=exact.get(d.stamp), st=saaStamp(d);
+    if(ambiguous.has(d.stamp)){conflicts.push(i);return;}
     if(prev) {
-      const same=(!prev.atlas || sameAtlas(prev.atlas,d)) &&
-        JSON.stringify(prev.data)===JSON.stringify(atlasRows(prev.atlas && (prev.atlas.format||'')!==(d.format||'') ? prev.atlas : d,mode,p.segMm));
+      const cross=prev.atlas && (prev.atlas.format||'')!==(d.format||'');
+      const rows=atlasRows(cross?prev.atlas:d,mode,p.segMm);
+      const same=(!prev.atlas || sameAtlas(prev.atlas,d)) && JSON.stringify(prev.data)===JSON.stringify(rows);
+      if(mode==='GT500' && same && cross)
+        pairs.push({index:i,stamp:d.stamp,a:rows,b:atlasFaces(d)});
+      if(mode==='GT500' && !same && rows.length===prev.data.length)
+        faceChanges.set(i,atlasFaceChanges(prev.data,cross?atlasFaces(d):rows));
+      if(mode==='GT500' && !prev.atlas && !same && rows.length===prev.data.length &&
+        rows.every((r,j)=>r.every((x,k)=>Math.abs(x-prev.data[j][k])<=1) &&
+          [0,2].every(k=>Math.abs(r[k]-r[k+1]-prev.data[j][k]+prev.data[j][k+1])<=1))) countOnly.add(i);
       (same?duplicates:conflicts).push(i);
     } else if(minutes.has(st.date+st.time)) conflicts.push(i);
     else fresh.push(i);
   });
   fresh.sort((a,b)=>p.datasets[a].stamp.localeCompare(p.datasets[b].stamp));
-  return {fresh,duplicates,conflicts};
+  return {fresh,duplicates,conflicts,countOnly,faceChanges,ambiguous,rounding:atlasRounding(pairs,baseline)};
+}
+function atlasPending(h,p,name,plan) {
+  const conflicts=new Set(plan.conflicts);
+  const geometry=new Map();
+  for(const d of h.atlasReview||[])if(d.violations?.length)geometry.set(d.stamp,d);
+  const key=d=>JSON.stringify([d.source,d.format,d.stamp,d.why,d.adjustment,d.ref,d.seg,d.x,d.y,d.z,d.sourceLine,d.faceChanges]);
+  const seen=new Set((h.atlasReview||[]).map(key)),pending=[];
+  p.datasets.forEach((d,i)=>{
+    if(d.ok&&!conflicts.has(i))return;
+    // Paired templates can describe the same held survey. Keep the original
+    // evidence when the coordinates and every failing segment agree.
+    const prior=geometry.get(d.stamp);
+    if(prior && prior.source===name && prior.format!==d.format && d.violations?.length &&
+       prior.violations.map(v=>v.segment).join()===d.violations.map(v=>v.segment).join() &&
+       sameAtlas(prior,d))return;
+    const why=plan.ambiguous.has(d.stamp)?'multiple stored surveys with this timestamp':
+      plan.countOnly.has(i)?'GTL-only conflict within one count. Reopen the original project to verify':
+      conflicts.has(i)?'conflict with existing survey':d.why;
+    const review={...d,ok:false,why,source:name,adjustment:p.adjustment||'unknown'};
+    if(plan.faceChanges.has(i))review.faceChanges=plan.faceChanges.get(i);
+    const id=key(review);
+    if(!seen.has(id)){seen.add(id);pending.push(review);}
+  });
+  return pending;
 }
 function atlasRows(d,mode,seg) {
   return mode==='GT500'?atlasFaces(d):saaToReadings(d,12500,seg,mode==='base');
@@ -536,13 +626,11 @@ function applyAtlas(h,p,name,mode,indices) {
     s.atlas={...d,mode,source:name,adjustment:p.adjustment||'unknown'};
     added.push(s);
   }
+  const pending=atlasPending(h,p,name,plan);
+  if(pending.length)h.atlasReview=[...(h.atlasReview||[]),...pending];
   if(added.length) {
     h.atlasMode=mode;
-    const conflicts=new Set(plan.conflicts);
-    const pending=p.datasets.flatMap((d,i)=>d.ok&&!conflicts.has(i)?[]:[{...d,ok:false,
-      why:conflicts.has(i)?'conflict with existing survey':d.why,source:name,adjustment:p.adjustment||'unknown'}]);
-    const incoming=new Set(p.datasets.map(d=>d.stamp));
-    h.atlasReview=[...(h.atlasReview||[]).filter(d=>d.source!==name || !incoming.has(d.stamp)),...pending];
+    h.atlasReview ||= [];
     sortSurveys(h);
   }
   return added;
@@ -608,6 +696,12 @@ function parseAtlas3(text) {
   for (const d of ds) if (d.ok) {
     const lens = geometry(d), bad = lens.findIndex(v => !Number.isFinite(v) || Math.abs(v-seg) > Math.max(5, seg*0.08));
     d.violations=lens.flatMap((v,i)=>!Number.isFinite(v)||Math.abs(v-seg)>Math.max(5,seg*0.08)?[{segment:i+1,mm:v}]:[]);
+    // For five-decimal XYZ exports the Z difference alone can move by
+    // 0.01 mm at print precision. Report proximity without moving the guard.
+    if(seg===500){
+      const close=lens.flatMap((mm,i)=>Math.abs(Math.abs(mm-500)-40)<=0.010001?[{segment:i+1,mm}]:[]);
+      if(close.length)d.nearLimit=close;
+    }
     if (bad >= 0) { d.ok = false; d.why = `segment ${bad+1} has ${lens[bad].toFixed(1)} mm 3D length (expected ${seg} mm)`; }
     else if (Math.abs(d.seg-seg) > 0.01*seg && Number.isFinite(d.seg)) { d.ok = false; d.why = `declared interval ${d.seg} mm differs from ${seg} mm`; }
   }
@@ -887,7 +981,7 @@ function absolute(h, s, col, opt) {      // AP: shape of the casing itself
 }
 function resultant(h, cur, base, opt, az0) {
   const A = displacement(h, cur, base, 0, opt).cx, B = displacement(h, cur, base, 1, opt).cx;
-  const r = A.map((a, i) => Math.hypot(a, B[i])), az = A.map((a, i) => { let d = (az0 || 0) + Math.atan2(B[i], a) * 180 / Math.PI; return ((d % 360) + 360) % 360; });
+  const r = A.map((a, i) => Math.hypot(a, B[i])), az = A.map((a, i) => azimuthOf(a,B[i],az0));
   return { r, az, A, B };
 }
 /* DT: movement of the shallower end of [lo,hi] relative to the deeper one, taken from the nearest plotted points */

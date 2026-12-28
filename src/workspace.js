@@ -347,7 +347,7 @@ if (typeof document !== 'undefined') (function () {
     saveBtnLabel();
     ['btnAnalyze', 'btnOut', 'btnTabulate', 'btnSave', 'btnSaveMenu', 'btnReadings'].forEach(id => { const b = $(id); if (b) b.disabled = !hole; });
     const el = $('status');
-    if (hole && !prefs.ui.adv) { el.textContent = `${fileName}   |   ${hole.surveys.length} surveys in this log${dirty ? '   |   UNSAVED CHANGES: use Save copy' : ''}`; $('btnSave').classList.toggle('needsave', !!dirty); return; }
+    if (hole && !prefs.ui.adv) { el.textContent = `${fileName}   |   ${hole.surveys.length} surveys in this log${atlasHolds(hole)}${dirty ? (hole.atlasMode?'   |   Save project to keep review data':'   |   UNSAVED CHANGES: use Save copy') : ''}`; $('btnSave').classList.toggle('needsave', !!dirty); return; }
     $('btnSave').classList.toggle('needsave', !!(hole && dirty));
     el.textContent = hole ? `${fileName}   |   ${holeN(hole)} readings, interval ${holeInterval(hole)} m, first mark ${firstReading(hole)} m, stickup ${holeOffset(hole)} m, probe sensitivity ${holeConst(hole)}, k = ${holeK(hole).toFixed(4)} mm/count   |   ${hole.surveys.length} surveys${atlasHolds(hole)}${dirty ? '   |   UNSAVED CHANGES: use Save copy' : ''}` : 'Open a .gtl file, or drag it onto this page. SAA .dat files can be imported without one.';
   }
@@ -1421,8 +1421,8 @@ if (typeof document !== 'undefined') (function () {
       <label>Rate <select id="t_rate"><option value="24">gTILT Classic · 24-hour lookback</option><option value="prev">Latest increment</option><option value="168">7-day lookback</option><option value="720">30-day lookback</option><option value="2160">90-day lookback</option><option value="8760">365-day lookback</option></select></label>
       <label>Rate unit <select id="t_unit"><option value="day">mm/day</option><option value="yr">mm/year</option></select></label>
       <label><input type="checkbox" id="t_res"> Resultant (A and B combined)</label></div>
-      <div class="hint" style="margin:4px 0">Displacement of each depth range relative to its lower bound, measured from the baseline (${esc(surveyLabel(base))}), ${opt.corr || opt.cmp ? 'corrected' : 'raw'} data${opt.delta ? ', axes rotated' : ''}. ${opt.native?'Classic comparison ignores calibration and depth adjustment. Latest increment uses native clock precision.':''} Days use recorded start times without daylight-saving shifts. Assumed noon and parsed legacy times need review. Match the rate setting on your gTILT export. Classic uses the previous increment at gaps of 24 h or more. For shorter gaps it fits earlier readings to estimate the position 24 h ago. Before 48 h of history, all available prior readings are used, with the first interval as a fallback.</div>
-      <div class="scroll" style="max-height:58vh"><table class="sumtbl" id="t_tbl"></table></div><div class="hint" id="t_msg" style="margin-top:4px"></div>`;
+      <div class="hint" style="margin:4px 0">Displacement of each depth range relative to its lower bound, measured from the baseline (${esc(surveyLabel(base))}), ${opt.corr || opt.cmp ? 'corrected' : 'raw'} data${opt.delta ? ', axes rotated' : ''}. ${opt.native?'Classic comparison ignores calibration and depth adjustment. Latest increment uses native clock precision.':''} Days use recorded start times without daylight-saving shifts. Assumed noon and parsed legacy times need review. Match the rate setting on your gTILT export. <span id="t_classic">Classic uses the previous increment at gaps of 24 h or more. For shorter gaps it fits earlier readings to estimate the position 24 h ago. Before 48 h of history, all available prior readings are used, with the first interval as a fallback.</span></div>
+      <div id="t_warn" hidden style="background:#fff4cf;color:#694600;padding:8px"></div><div class="scroll" style="max-height:58vh"><table class="sumtbl" id="t_tbl"></table></div><div class="hint" id="t_msg" style="margin-top:4px"></div>`;
     const d = dialog('Displacement vs time table', body, [{ label: 'Close' },{label:'Other tables',onclick:()=>{d.close();tabulateDialog('review');return false}},
       { label: 'Copy (Excel)', onclick: () => { copyText(toRows().map(r => r.join('\t')).join('\n'), { say: () => d.say('Copied to the clipboard. Paste into Excel or Word.') }); return false; } },
       {label:'Print / PDF',onclick:function printTime(){
@@ -1431,7 +1431,7 @@ if (typeof document !== 'undefined') (function () {
           const title=[holeName(hole),holeSite(hole),'Baseline '+surveyLabel(base),'Sensitivity '+holeConst(hole),basis,'Corrections '+(opt.native?'Classic (Cal off)':opt.corr?'on':'off'),'Depth '+(opt.cmp?'on':'off'),'Spiral '+(opt.spiral?'on':'off'),'Rotation '+(opt.delta||0)+'°'].map(v=>esc(String(v))).join(' · ');
           const pages=(o.res?['a','b','res']:['a','b']).map((k,j)=>{
             const z=T.zones,cols=z.map(x=>'<th>'+esc(x.label)+'</th>').join('');
-            return `<section><table><thead><tr><th colspan="${3+2*z.length}" style="text-align:left">INCLINOMETER TIME PLOT COORDINATES &nbsp; ${['Direction A','Direction B','Resultant'][j]}<br>${title}</th></tr><tr><th>Date</th><th>Start</th><th>Days</th><th colspan="${z.length}">Displacement (mm)</th><th colspan="${z.length}">Rate (mm/${o.unit})</th></tr><tr><th colspan="3"></th>${cols}${cols}</tr></thead><tbody>`+T.S.map((s,i)=>'<tr>'+[isoDay(surveyWhen(s)),dtClock(s).label,f(T.days[i],isSaaHole(hole)?6:2),...z.map(x=>f(x[k][i],3)),...z.map(x=>fr(x['r'+k][i]))].map(v=>'<td>'+esc(String(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></section>';
+            return `<section><table><thead><tr><th colspan="${increments()?4+3*z.length:3+2*z.length}" style="text-align:left">INCLINOMETER TIME PLOT COORDINATES &nbsp; ${['Direction A','Direction B','Resultant'][j]}<br>${title}</th></tr><tr><th>Date</th><th>Start</th><th>Days</th>${increments()?'<th>Interval (s)</th>':''}<th colspan="${z.length}">Displacement (mm)</th>${increments()?'<th colspan="'+z.length+'">Change (mm)</th>':''}<th colspan="${z.length}">Rate (mm/${o.unit})</th></tr><tr><th colspan="${increments()?4:3}"></th>${cols}${cols}${increments()?cols:""}</tr></thead><tbody>`+T.S.map((s,i)=>'<tr>'+[isoDay(surveyWhen(s)),dtClock(s).label,f(T.days[i],isSaaHole(hole)?6:2),...(increments()?[seconds(i)??'']:[]),...z.map(x=>f(x[k][i],3)),...(increments()?z.map(x=>change(x[k],i)):[]),...z.map(x=>fr(x[k==='res'?'rr':'r'+k][i]))].map(v=>'<td>'+esc(String(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></section>';
           });
           w.document.write('<title>DT tabulation</title><style>@page{size:letter landscape;margin:12mm}section+section{break-before:page}table{border-collapse:collapse;width:100%;font:9pt monospace}th,td{text-align:right;padding:3px}th{border-bottom:1px solid}thead{display:table-header-group}tr{break-inside:avoid}</style>'+pages.join(''));
           w.document.close();w.print();return false;
@@ -1443,8 +1443,11 @@ if (typeof document !== 'undefined') (function () {
     const fr = v => { if (!isFinite(v)) return ''; const k = o.unit === 'yr' ? 365.25 : 1; return (v * k).toFixed(o.unit === 'yr' ? 1 : 4); };
     const AL = alarmsActive(), stat = (z, i) => { if (!AL) return ''; const dk = alarmIdx(AL.dt, Math.max(Math.abs(z.a[i]), Math.abs(z.b[i]))), rk = alarmIdx(AL.rate, Math.max(Math.abs(z.ra[i]) || 0, Math.abs(z.rb[i]) || 0)), k = Math.max(dk, rk); return k < 0 ? 'below' : ((AL.dt[k] || AL.rate[k] || {}).label || 'exceeded'); };
     const compute = () => { syncSkew(); const sets = o.all ? hole.surveys : selected(); T = dtTable(hole, base, opt, sets, hole.ranges, o.rate === 'prev' ? 0.001 : +o.rate); };
-    const heads = () => { const u = o.unit === 'yr' ? 'mm/yr' : 'mm/day', cols = ['Date', 'Start', 'Days']; T.zones.forEach(z => { cols.push(`${z.label} A (mm)`, `${z.label} B (mm)`); if (o.res) cols.push(`${z.label} Resultant (mm)`); cols.push(`${z.label} A rate (${u})`, `${z.label} B rate (${u})`); if (o.res) cols.push(`${z.label} Resultant rate (${u})`); if (AL) cols.push(`${z.label} vs your levels`); }); return cols; };
-    const bodyRows = () => T.S.map((s, i) => { const w = surveyWhen(s), r = [`${w.getFullYear()}-${String(w.getMonth() + 1).padStart(2, '0')}-${String(w.getDate()).padStart(2, '0')}`, dtClock(s).label, f(T.days[i], isSaaHole(hole)?6:2)]; T.zones.forEach(z => { r.push(f(z.a[i], 3), f(z.b[i], 3)); if (o.res) r.push(f(z.res[i], 3)); r.push(fr(z.ra[i]), fr(z.rb[i])); if (o.res) r.push(fr(z.rr[i])); if (AL) r.push(stat(z, i)); }); return r; });
+    const increments=()=>isSaaHole(hole)&&o.rate==='prev';
+    const seconds=i=>i?(T.t[i]-T.t[i-1])/1000:null;
+    const change=(values,i)=>i&&seconds(i)>0?f(values[i]-values[i-1],3):'';
+    const heads = () => { const u = o.unit === 'yr' ? 'mm/yr' : 'mm/day', cols = ['Date', 'Start', 'Days']; if(increments())cols.push('Interval (s)'); T.zones.forEach(z => { cols.push(`${z.label} A (mm)`, `${z.label} B (mm)`); if (o.res) cols.push(`${z.label} Resultant (mm)`); if(increments())for(const k of (o.res?['A','B','Resultant']:['A','B']))cols.push(z.label+' '+k+' change (mm)'); cols.push(`${z.label} A rate (${u})`, `${z.label} B rate (${u})`); if (o.res) cols.push(`${z.label} Resultant rate (${u})`); if (AL) cols.push(`${z.label} vs your levels`); }); return cols; };
+    const bodyRows = () => T.S.map((s, i) => { const w = surveyWhen(s), r = [`${w.getFullYear()}-${String(w.getMonth() + 1).padStart(2, '0')}-${String(w.getDate()).padStart(2, '0')}`, dtClock(s).label, f(T.days[i], isSaaHole(hole)?6:2)]; if(increments())r.push(seconds(i)??''); T.zones.forEach(z => { r.push(f(z.a[i], 3), f(z.b[i], 3)); if (o.res) r.push(f(z.res[i], 3)); if(increments())for(const k of (o.res?['a','b','res']:['a','b']))r.push(change(z[k],i)); r.push(fr(z.ra[i]), fr(z.rb[i])); if (o.res) r.push(fr(z.rr[i])); if (AL) r.push(stat(z, i)); }); return r; });
     const toRows = () => [heads()].concat(bodyRows());
     const gtiltOut = () => {      // layout of GTILT's own GTILT.OUT (rates per day, based on the chosen lookback), A then B
       const pad = (s, n) => String(s).padStart(n), out = [];
@@ -1457,10 +1460,16 @@ if (typeof document !== 'undefined') (function () {
       return out.join('\r\n');
     };
     const draw = () => {
-      compute(); const hd = heads(), rows = bodyRows(), per = hd.length > 3 ? (hd.length - 3) / T.zones.length : 0;
-      let h1 = '<tr><th rowspan="2">Date</th><th rowspan="2">Start</th><th rowspan="2">Days</th>' + T.zones.map(z => `<th colspan="${per}" style="text-align:center;border-left:2px solid #ccd">Depth ${z.label}</th>`).join('') + '</tr><tr>';
-      T.zones.forEach(() => { const u = o.unit === 'yr' ? '/yr' : '/day'; h1 += `<th style="border-left:2px solid #ccd">A mm</th><th>B mm</th>${o.res ? '<th>Res. mm</th>' : ''}<th>A rate${u}</th><th>B rate${u}</th>${o.res ? '<th>Res. rate' + u + '</th>' : ''}${AL ? '<th>vs your levels</th>' : ''}`; }); h1 += '</tr>';
-      d.q('#t_tbl').innerHTML = h1 + rows.map(r => '<tr>' + r.map((v, i) => `<td class="n"${i > 2 && (i - 3) % per === 0 ? ' style="border-left:2px solid #ccd"' : ''}>${v}</td>`).join('') + '</tr>').join('');
+      compute(); const hd = heads(), rows = bodyRows(), offset=increments()?4:3, per=(hd.length-offset)/T.zones.length;
+      const short=increments()?T.t.filter((_,i)=>i&&seconds(i)>0&&seconds(i)<86400).length:0;
+      const shortest=short?T.t.reduce((s,_,i)=>seconds(i)>0?Math.min(s,seconds(i)):s,Infinity):0;
+      const scale=o.unit==='yr'?365.25:1;
+      d.q('#t_warn').textContent=short?short+(short===1?' interval':' intervals')+' under 24 h. Over the shortest interval ('+shortest+' s), a 0.01 mm change would display as '+(864*scale/shortest).toFixed(4)+' mm/'+o.unit+'. Check the measured change before interpreting the rate.':'';
+      d.q('#t_warn').hidden=!short;
+      d.q('#t_classic').hidden=o.rate!=='24';
+      let h1 = '<tr><th rowspan="2">Date</th><th rowspan="2">Start</th><th rowspan="2">Days</th>' + (increments()?'<th rowspan="2">Interval (s)</th>':'') + T.zones.map(z => `<th colspan="${per}" style="text-align:center;border-left:2px solid #ccd">Depth ${z.label}</th>`).join('') + '</tr><tr>';
+      T.zones.forEach(() => { const u = o.unit === 'yr' ? '/yr' : '/day'; h1 += `<th style="border-left:2px solid #ccd">A mm</th><th>B mm</th>${o.res ? '<th>Res. mm</th>' : ''}${increments()?'<th>ΔA mm</th><th>ΔB mm</th>'+(o.res?'<th>ΔRes. mm</th>':''):''}<th>A rate${u}</th><th>B rate${u}</th>${o.res ? '<th>Res. rate' + u + '</th>' : ''}${AL ? '<th>vs your levels</th>' : ''}`; }); h1 += '</tr>';
+      d.q('#t_tbl').innerHTML = h1 + rows.map(r => '<tr>' + r.map((v, i) => `<td class="n"${i >= offset && (i - offset) % per === 0 ? ' style="border-left:2px solid #ccd"' : ''}>${v}</td>`).join('') + '</tr>').join('');
       d.q('#t_msg').textContent = `${rows.length} surveys, ${T.zones.length} depth range(s). ${T.t.some((x,i)=>i && x<=T.t[i-1])?'Repeated plot times. Review blank rates and start clocks.':'Change the ranges in Plot settings → Axes / scales.'}`;
     };
     d.q('#t_all').onchange = e => { o.all = e.target.value === '1'; draw(); };
@@ -1940,24 +1949,38 @@ if (typeof document !== 'undefined') (function () {
     const stamps=p.datasets.filter(d=>d.parts).map(d=>d.stamp).sort();
     const accepted=p.datasets.filter(d=>d.ok).map(d=>d.stamp).sort();
     const flags=p.datasets.filter(d=>d.violations?.length);
-    return (p.format==='vdv'?'VDV export · ':'')+p.nOk+' / '+p.datasets.length+' readable · '+flags.length+' geometry holds · adjustment '+p.adjustment+
-      ' · latest source '+stamps.at(-1)+' · latest usable '+(accepted.at(-1)||'none');
+    const counts=new Map();
+    for(const d of flags)for(const v of d.violations)counts.set(v.segment,(counts.get(v.segment)||0)+1);
+    const common=[...counts].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([s,n])=>'segment '+s+' in '+n+(n===1?' survey':' surveys')).join(', ');
+    const close=p.datasets.filter(d=>d.nearLimit?.length).length;
+    const adjustment=p.adjustment==='unknown'&&p.declaredAdjustment?p.declaredAdjustment+' (settings only)':p.adjustment;
+    return (p.format==='vdv'?'VDV export · ':p.orientationVerified?'FAR 0° settings · ':'Orientation unverified. Confirm the reference end and azimuth before choosing a mapping. ')+p.nOk+' / '+p.datasets.length+' readable · '+flags.length+(flags.length===1?' geometry hold':' geometry holds')+' · adjustment '+adjustment+
+      ' · latest source '+stamps.at(-1)+' · latest usable '+(accepted.at(-1)||'none')+
+      (common?' · Most frequent holds from reference end — '+common+'.':'')+
+      (close?' Near the length limit in '+close+(close===1?' survey.':' surveys.')+' See Review CSV.':'');
   }
   function atlasHolds(h) {
     const held=h.atlasReview||[];
     if(!held.length)return '';
-    return ' · '+held.length+' held for review · latest held '+held.map(d=>d.stamp).sort().at(-1);
+    const latest=held.filter(d=>d.parts).map(d=>d.stamp).sort().at(-1);
+    return ' · '+held.length+' held for review'+(latest?' · latest held '+latest:'');
   }
   function atlasOptions(p) {
-    return (atlasProfile(p)?'<option value="GT500">gTILT Classic · FAR, 500 mm, +X / −Y</option>':'<option value="">Choose mapping (unverified)</option>')+
+    return (atlasProfile(p)&&!p.orientationVerified&&p.format!=='vdv'?'<option value="">Confirm orientation first</option>':'')+(atlasProfile(p)?'<option value="GT500">gTILT Classic · FAR, 500 mm, +X / −Y</option>':'<option value="">Choose mapping (unverified)</option>')+
       (p.format==='vdv'?'':'<option value="base">Legacy base first · +X / +Y</option><option value="top">Legacy top first · +X / +Y</option>');
   }
   function atlasAudit(p,plan) {
     const conflict=new Set(plan?.conflicts), duplicate=new Set(plan?.duplicates);
-    const lines=['time,adjustment,status,segment_lengths_mm'];
+    const lines=['time,adjustment,status,segment_lengths_mm,source_line,comparison_baseline,above_0.01_mm_peak,near_limit_segment_mm,peak_axis,depth_m,stored_mm,incoming_mm,face_changes_axis_depth_m_stored_0_180_to_incoming_0_180'];
+    const lengths=values=>(values||[]).map(v=>v.segment+'@'+v.mm.toFixed(6)).join('|');
+    const fmt=n=>Number.isFinite(n)?n.toFixed(6):'';
     p.datasets.forEach((d,i)=>{
-      const why=conflict.has(i)?'conflict':duplicate.has(i)?'duplicate':d.ok?'eligible':d.why;
-      lines.push([d.parts?d.stamp:'invalid',d.adjustment||p.adjustment,why.replace(/[^a-z0-9 .()-]/gi,''),(d.violations||[]).map(v=>v.segment+'@'+v.mm.toFixed(3)).join('|')].join(','));
+      const why=plan?.ambiguous.has(d.stamp)?'multiple stored surveys with this timestamp':plan?.countOnly.has(i)?'GTL-only conflict within one count':conflict.has(i)?'conflict':duplicate.has(i)?'duplicate':d.ok?'eligible':d.why;
+      const peak=plan?.rounding?.peaks.get(i);
+      const changes=plan?.faceChanges.get(i)||d.faceChanges||[];
+      const faces=changes.map(r=>r.axis+'@'+r.depth+' '+r.stored.join('/')+' to '+r.incoming.join('/')).join('|');
+      lines.push([d.parts?d.stamp:'invalid',d.adjustment||p.adjustment,why.replace(/[^a-z0-9 .()-]/gi,''),lengths(d.violations),d.sourceLine||'',
+        plan?.rounding?.baseline||'',fmt(plan?.rounding?.flags.get(i)),lengths(d.nearLimit),peak?.axis,peak?.depth,fmt(peak?.stored),fmt(peak?.incoming),faces].join(','));
     });
     download('SAAV-review.csv',lines.join('\r\n'),'text/csv');
   }
@@ -1990,7 +2013,7 @@ if (typeof document !== 'undefined') (function () {
       if(atlasSidecars.includes(f.name.toLowerCase()))continue;
       try {
         const text = bytesToText(new Uint8Array(await f.arrayBuffer())), lower = f.name.toLowerCase();
-        if (looksLikeVdv(text) || looksLikeRawSaa(text) || looksLikeAtlas3(text)) { const Pp = await readArrayFile(text,f.name,files); items.push({ mode:atlasProfile(Pp), f, name: f.name, kind: 'saa', Pp, n: Pp.npoints - 1, serial: saaSerialOf(f.name) }); }
+        if (looksLikeVdv(text) || looksLikeRawSaa(text) || looksLikeAtlas3(text)) { const Pp = await readArrayFile(text,f.name,files); items.push({ mode:Pp.orientationVerified||Pp.format==='vdv'?atlasProfile(Pp):'', f, name: f.name, kind: 'saa', Pp, n: Pp.npoints - 1, serial: saaSerialOf(f.name) }); }
         else if (lower.endsWith('.dat') || lower.endsWith('.txt')) notes.push(`${f.name}: not a recognised SAA file, skipped.`);
         else { const imp = lower.endsWith('.rpp') ? readRpp(text) : readRstCsv(text); items.push({ f, name: f.name, kind: lower.endsWith('.rpp') ? 'rpp' : 'csv', imp, n: imp.data.length, holeId: imp.holeId, dt: `${imp.date} ${imp.time}`.trim() }); }
       } catch (e) { notes.push(`${f.name}: ${e.message}`); }
@@ -2013,7 +2036,7 @@ if (typeof document !== 'undefined') (function () {
     }
     let saaMode = 'all';
     const tgt = it => (/^\d+$/.test(it.t) ? logs[+it.t] : null);
-    const saaPlan=it=>atlasPlan(tgt(it)?.hole,it.Pp,it.name,it.mode);
+    const saaPlan=it=>atlasPlan(tgt(it)?.hole,it.Pp,it.name,it.mode,tgt(it)?.base?.atlas?.stamp);
     const newDs=it=>{
       let ok=saaPlan(it).fresh;
       if(saaMode==='latest')return ok.slice(-1);
@@ -2028,9 +2051,19 @@ if (typeof document !== 'undefined') (function () {
       if(it.kind==='saa' && it.t!=='skip'){
         if(it.t==='new' && logs.some(l=>l.fileName===fileStem(it.name)+'.gtl'))return ['Select the open log for this file','warn',false];
         try {
-          const plan=saaPlan(it), k=newDs(it).length;
-          const info=k+' new · '+plan.duplicates.length+' duplicates · '+plan.conflicts.length+' conflicts held';
-          return [info,(!k||plan.conflicts.length||it.Pp.nOk!==it.Pp.datasets.length)?'warn':'ok',!!k];
+          const plan=saaPlan(it), k=newDs(it).length, target=tgt(it)?.hole;
+          const pending=target?atlasPending(target,it.Pp,it.name,plan).length:0;
+          const round=plan.rounding;
+          const details=[
+            pending?pending+(pending===1?' new review record.':' new review records.')+' Apply to retain in project.':'',
+            plan.countOnly.size?plan.countOnly.size+' GTL-only conflicts within one count. Reopen the original project.':'',
+            round?'Classic comparison of '+round.count+' overlapping surveys from '+round.baseline+(round.fallback?' (first shared survey)':' (selected baseline)')+'. Peak A/B or resultant difference '+round.peak.toFixed(5)+' mm. '+round.flags.size+' above 0.01 mm. Largest A/B difference across all shared baselines '+round.span.toFixed(3)+' mm.':'',
+            round?.span>0.01?'Review '+round.worst.axis+' at '+round.worst.depth+' m between '+round.worst.times.join(' and ')+'.':'',
+            round?.flags.size||plan.countOnly.size?'Review CSV shows both values. Stored readings are unchanged.':''
+          ].filter(Boolean).join(' ');
+          const info=k+' new · '+plan.duplicates.length+' duplicates · '+plan.conflicts.length+(plan.conflicts.length===1?' conflict held. ':' conflicts held. ')+details;
+          const warn=!k||plan.conflicts.length||it.Pp.nOk!==it.Pp.datasets.length||round?.flags.size||round?.span>0.01;
+          return [info,warn?'warn':'ok',!!k||!!pending];
         } catch(e){return [e.message,'bad',false];}
       }
       if (it.t === 'skip' && it.csvPreferred) return ['CSV selected for this survey. Legacy RPP skipped.', 'warn', false];
@@ -2111,14 +2144,16 @@ if (typeof document !== 'undefined') (function () {
           if (it.t === 'new' && !L) { const h = it.kind === 'csv' ? newMetricCsvLog(it.imp,it.csvName) : atlasLog(it.name,it.Pp,it.mode); logs.push({ hole: h, base: initialSurvey(h), checked: new Set(), dirty: true, fileName: (it.csvName || fileStem(it.name)) + '.gtl', view: { scales: viewFromFile(h), depth: null }, ghosts: [], corrSet: null, spiralOn: false, env: null }); L = logs[logs.length - 1]; it.t = String(logs.length - 1); made = true; }
           if (it.t === 'new' && L) { made = true; it.t = String(logs.indexOf(L)); }
           if (!made && !before.has(L)) before.set(L, { hole: cl(L.hole), base: L.hole.surveys.indexOf(L.base), checked: L.hole.surveys.map((x, i) => (L.checked.has(x) ? i : -1)).filter(i => i >= 0), dirty: L.dirty });
-          const added = [];
+          const added = [], oldReviews=L.hole.atlasReview?.length||0;
           if (it.kind === 'saa') {
             const idx=newDs(it);
             added.push(...applyAtlas(L.hole,it.Pp,it.name,it.mode,idx));
             if(it.Pp.nOk!==it.Pp.datasets.length)errs.push(atlasSummary(it.Pp));
 
           } else { const p = it.dt.trim().split(/\s+/); added.push(addImported(L.hole, it.imp, p[0], p[1] || '0000', it.name)); it.imp.warnings.forEach(w => errs.push(it.name + ': ' + w)); }
-          if (!added.length) continue;
+          const reviews=(L.hole.atlasReview?.length||0)-oldReviews;
+          if (!added.length && !reviews) continue;
+          if(reviews)errs.push(reviews+(reviews===1?' new review record.':' new review records.')+' Save the .opentilt project to keep review data.');
           L.dirty = true; L.checked = new Set([...L.checked, ...thin(added, 20)]); sortSurveys(L.hole); if (made && !L.base) L.base = L.hole.surveys[0];
           const rec = touched.get(L) || { L, n: 0, files: [] }; rec.n += added.length; rec.files.push(it.name); touched.set(L, rec);
           const nm = holeName(L.hole); if (!it.auto || !/hole ID|remembered/.test(it.how || '')) { const key = it.kind === 'saa' && it.serial ? 'saa' + it.serial : normId(fileStem(it.name)); prefs.aliases[key] = nm; }

@@ -56,7 +56,7 @@ function parseVdv(text) {
   lines.slice(at + 1).forEach((line, n) => {
     if (!line.trim()) return;
     const cell = vdvCells(line), stamp = vdvStamp(cell[timeCol] || '');
-    if (!stamp && !records.length && !/\d{4}-\d/.test(cell[timeCol] || '')) { afterHeader.push(line); return; }
+    if (!stamp && !records.length && cell.length < header.length && cell.every(s=>/^(mm|m)?$/i.test(s))) { afterHeader.push(line); return; }
     const r = { line: at + 2 + n, stamp, sourceTime: cell[timeCol] || '', record: recCol < 0 ? null : cell[recCol], ok: false, why: '', raw: {} };
     if (cell.length === header.length + 1 && cell.at(-1) === '') cell.pop();
     let missing = 0;
@@ -72,6 +72,7 @@ function parseVdv(text) {
     if (!stamp) r.why = 'invalid calendar date or time';
     else if (cell.length !== header.length) r.why = cell.length + ' columns instead of ' + header.length;
     else if (missing) r.why = missing + ' missing or non-numeric values';
+    else if (Object.values(r.raw).some(values=>values.some(s=>vdvDecimals(s)===null))) r.why='unsupported numeric notation';
     else r.ok = true;
     records.push(r);
   });
@@ -168,6 +169,28 @@ function screenVdv(v, g) {
 /* ---- import ----
    The file does not state the reference end, installation or azimuth, so the matching saa_export_info.txt is required.
    Frames are passed through parseAtlas3 to keep one geometry guard, one duplicate rule and one review path. */
+function arraySettings(info,serial,fail) {
+  const lines=info.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  const normalize=s=>s.trim().replace(/\s+/g,' ').replace(/\s*=\s*/g,'=').toLowerCase();
+  const field=key=>{
+    const values=lines.filter(l=>normalize(l.split(':')[0])===normalize(key));
+    if(values.length!==1) fail('missing or conflicting '+key+' setting.');
+    return values[0].slice(values[0].indexOf(':')+1).trim();
+  };
+  if(field('SAA Sernums')!==serial) fail('array serial mismatch.');
+  if(lines.filter(l=>l.startsWith('_')).length!==1)fail('missing or conflicting export format.');
+  if(field('Reference = FAR')!=='1') fail('only a FAR reference has been checked.');
+  if(field('Vertical')!=='1'||field('is_xz_section')!=='0') fail('only vertical arrays have been checked.');
+  if(field('Azimuth Offset')!=='0') fail('only a zero azimuth offset has been checked.');
+  for(const k of ['absent','slaved']) if(field(serial+' '+k+' segments')!=='0') fail('absent or slaved segments have not been checked.');
+  const set=key=>{
+    const flag=field(key+' SET');
+    if(!/^(true|false)$/i.test(flag)) fail('unknown adjustment flag.');
+    return /^true$/i.test(flag);
+  };
+  if(set('Antirot')||set('Bias Shift')||set('Zero-Ends Installation')) fail('only the cyclical adjustment has been checked.');
+  return set('Cyclical Installation');
+}
 function vdvSettings(v, name, infos) {
   const fail = why => { throw new Error('VDV import held: ' + why); };
   const serial = saaSerialOf(name), banner = v.preamble.join('\n');
@@ -177,18 +200,24 @@ function vdvSettings(v, name, infos) {
   const texts = [...new Set(infos.filter(t => t.split(/\r?\n/).some(l => l.trim() === 'SAA Sernums: ' + serial) && t.includes('_dXdYZ_metr_allXallYallZ_')))];
   if (!texts.length) fail('add the saa_export_info.txt from the same VDV export. It states the reference end, installation and azimuth.');
   if (texts.length > 1) fail('more than one saa_export_info.txt matches this array. Import one export at a time.');
-  const info = texts[0], set = k => new RegExp('^' + k + ' SET:\\s*True\\s*$', 'im').test(info);
-  if (!/^Reference = FAR: 1\s*$/m.test(info)) fail('only a FAR reference has been checked.');
-  if (!/^Vertical: 1\s*$/m.test(info) || !/^is_xz_section: 0\s*$/m.test(info)) fail('only vertical arrays have been checked.');
-  if (!/^Azimuth Offset: 0\s*$/m.test(info)) fail('only a zero azimuth offset has been checked.');
-  for (const k of ['absent', 'slaved']) if (!new RegExp('^' + serial + ' ' + k + ' segments: 0\\s*$', 'm').test(info)) fail('absent or slaved segments have not been checked.');
-  if (set('Antirot') || set('Bias Shift') || set('Zero-Ends Installation')) fail('only the cyclical adjustment has been checked.');
-  const cyclical = set('Cyclical Installation'), tags = (/\(corr:([^)]*)\)/.exec(banner)?.[1] || '').split(',').map(t => t.trim()).filter(Boolean).join();
+  if(v.header[0]!=='TIMESTAMP'||v.header[1]!=='RECORD'||v.afterHeader.length) fail('unexpected header or rows before the first record.');
+  const notation=texts[0].split(/\r?\n/).map(s=>s.trim()).find(l=>l.startsWith('_'));
+  if(v.preamble.filter(l=>l.trim()).length!==1 || vdvCells(banner.trim())[0]!=='TOACI1' ||
+     !notation?.startsWith('_dXdYZ_metr_allXallYallZ_') || !banner.includes('('+notation+')') ||
+     (banner.match(/\(corr:/gi)||[]).length!==1 || !/\(corr:[^)]*\)/.test(banner))
+    fail('the template or adjustment header is missing or disagrees with the settings file.');
+  const cyclical = arraySettings(texts[0],serial,fail), tags = (/\(corr:([^)]*)\)/.exec(banner)?.[1] || '').split(',').map(t => t.trim()).filter(Boolean).join();
   if (tags !== (cyclical ? 'cyc' : '')) fail('the adjustment in the file header (' + (tags || 'none') + ') disagrees with saa_export_info.txt.');
   return { serial, adjustment: cyclical ? 'cyclical' : 'unadjusted' };
 }
 function vdvAtlas(text, name, infos) {
   const v = parseVdv(text), settings = vdvSettings(v, name, infos);
+  for(const r of v.records) {
+    if((r.ok||/duplicate|same time stamp/.test(r.why)) && (!/^\d+$/.test(r.record)||r.dX[0]!==0||r.dY[0]!==0||r.Z[0]!==0)) {
+      r.ok=false;
+      r.why='invalid record number or nonzero reference vertex';
+    }
+  }
   const lengths = [];
   for (const r of v.records) if (r.ok) for (let i = 1; i < r.dX.length; i++) lengths.push(Math.hypot(r.dX[i], r.dY[i], (r.Z[i] - r.Z[i - 1]) * 1000));
   lengths.sort((a, b) => a - b);
@@ -201,18 +230,43 @@ function vdvAtlas(text, name, infos) {
   const rows = v.records.map((r, i) => {
     const point = r.ok || r.stamp && ['dX', 'dY', 'Z'].every(k => r[k].every(Number.isFinite)) && /same time stamp|duplicate/.test(r.why);
     const x = point && sum(r.raw.dX), y = point && sum(r.raw.dY);
-    return '"' + (r.stamp || r.sourceTime.replace(/["\r\n]/g, '')) + '",' + i + ',500,1,' + v.vertices.map((_, j) => point ? (x[j] / 1e5) + ',' + (y[j] / 1e5) + ',' + r.raw.Z[j] : 'NaN,NaN,NaN').join(',');
+    // A deliberately invalid date keeps malformed leading rows aligned in the shared parser.
+    return '"' + (r.stamp || '0000-00-00 00:00:00') + '",' + i + ',500,1,' + v.vertices.map((_, j) => point ? (x[j] / 1e5) + ',' + (y[j] / 1e5) + ',' + r.raw.Z[j] : 'NaN,NaN,NaN').join(',');
   });
   const p = parseAtlas3(rows.join('\n'));
-  p.datasets.forEach((d, i) => { d.format = 'vdv'; if (d.why === 'contains NaN') d.why = v.records[i].why; });
+  if(p.datasets.some(d=>d.ok && d.z.some((z,i)=>i && z<=d.z[i-1])))
+    throw Error('VDV import held: Z order does not match the verified vertical FAR reference.');
+  p.datasets.forEach((d, i) => {
+    const r=v.records[i];
+    d.format='vdv';
+    if(!r.stamp){d.stamp=r.sourceTime;d.parts=null;d.why=r.why;}
+    if(d.why==='contains NaN') d.why=r.why;
+    if(!d.ok) d.sourceLine=r.line;
+  });
   p.format = 'vdv'; p.adjustment = settings.adjustment;
   return p;
 }
 // Reads either processed export. Adjustment evidence for the gTILT template keeps its existing check.
 async function readArrayFile(text, name, files) {
-  if (looksLikeVdv(text)) return vdvAtlas(text, name, await Promise.all(files.filter(f => f.name.toLowerCase() === 'saa_export_info.txt' && f.size < 1e6).map(f => f.text())));
+  const sidecars=files.filter(f=>f.name.toLowerCase()==='saa_export_info.txt');
+  if(sidecars.some(f=>f.size>=1e6)) throw Error('Export settings file too large to verify.');
+  const infos=await Promise.all(sidecars.map(f=>f.text()));
+  if (looksLikeVdv(text)) return vdvAtlas(text,name,infos);
   const p = parseAtlas3(text);
+  if(infos.length) {
+    const serial=saaSerialOf(name);
+    const matches=[...new Set(infos.filter(t=>t.split(/\r?\n/).some(l=>l.trim()==='SAA Sernums: '+serial)&&t.includes('_XYZ_metr_X1Y1Z1_')))];
+    const fail=reason=>{throw Error('Array import held: '+reason);};
+    if(!serial||matches.length!==1) fail('select one matching gTILT export settings file.');
+    if(!/^\s*_XYZ_metr_X1Y1Z1_/m.test(matches[0]))fail('check the gTILT template.');
+    const cyclical=arraySettings(matches[0],serial,fail);
+    if(p.datasets.some(d=>d.ref!==1)) fail('reference disagrees with FAR settings.');
+    p.declaredAdjustment=cyclical?'cyclical':'unadjusted';
+    p.orientationVerified=true;
+  }
   p.adjustment = await atlasEvidence(p, name, files);
+  if(p.declaredAdjustment && p.adjustment!=='unknown' && p.adjustment!==p.declaredAdjustment)
+    throw Error('Array import held: processed coordinates disagree with the declared adjustment.');
   return p;
 }
 if (typeof module !== 'undefined') module.exports = { looksLikeVdv, parseVdv, compareVdv, screenVdv, vdvAtlas, readArrayFile };

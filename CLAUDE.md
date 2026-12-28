@@ -1,5 +1,15 @@
 # openTILT handoff and SAAV roadmap
 
+### P3.2A–C on main
+
+P3.2C adds segment frequency, proximity to the length limit, duplicate stored clock checks, stricter orientation and export settings, stored and incoming faces for GTL review, and the peak axis, depth and values for paired comparisons. All 182 one-count differences in the two test histories straddled Classic rounding boundaries. Do not change stored values to force equality. All 245 geometry holds still apply. One additional segment crossed the guard at full precision on an already-held frame. A near-limit annotation is informational only. The adjustment comparison does not establish a physical cause.
+
+Built from a7ca953. The earlier P3.2 comparison below used the first and middle baselines. Across all accepted survey pairs the largest A/B difference was 0.02 mm on both references. Keep 0.01 mm as the review threshold. Cross-template intake compares cumulative components and resultant magnitudes relative to the selected shared baseline, falling back to the earliest shared survey. The all-baseline span covers A/B components only. These diagnostics use Classic counts before optional user corrections.
+
+Use the original .opentilt project for paired updates. GTL alone lacks the source coordinates needed to resolve one-count conflicts. Apply review-only batches and save the project to retain evidence. Missing gTILT settings require manual selection of the mapping. Contradictory settings block import. For SAAV latest-increment DT tables, check seconds and measured change before interpreting normalized rates. The .OUT layout remains unchanged.
+
+Keep all geometry holds. P3.3 verification is in progress. NEAR and rotation remain unverified. Synthetic rotation checks do not establish vendor behavior.
+
 **Checkpoint — P3.1D preview.** Plot and table checks cover processed Atlas_3, vertical FAR, zero azimuth offset and 500 mm segments. P3.2 VDV import is live. See the P3.2 status below. Next is P3.3. Physical NEAR, rotation and general engineering acceptance remain open. No raw conversion.
 
 ### P3.2 status — VDV import validated on two paired arrays and live
