@@ -1,10 +1,10 @@
 # openTILT handoff and SAAV roadmap
 
-**Checkpoint — P3.1D preview.** Plot and table checks cover processed Atlas_3, vertical FAR, zero azimuth offset and 500 mm segments. P3.2 VDV import is ready for owner review. See the P3.2 status below. Physical NEAR, rotation and general engineering acceptance remain open. No raw conversion.
+**Checkpoint — P3.1D preview.** Plot and table checks cover processed Atlas_3, vertical FAR, zero azimuth offset and 500 mm segments. P3.2 VDV import is live. See the P3.2 status below. Next is P3.3. Physical NEAR, rotation and general engineering acceptance remain open. No raw conversion.
 
-### P3.2 status — VDV import validated on two paired arrays, waiting for owner review
+### P3.2 status — VDV import validated on two paired arrays and live
 
-**Branch:** `p3.2-vdv-scaffold`. It changes the live app, so merge to main only after the owner has tried it.
+**Approved:** the owner accepted a 0.01 mm difference for VDV imports and approved the merge on Dec 27, 2026. openTILT work continues in Claude.
 
 **How the pairs were made:** with the owner's permission, the owner's installed Raw2Data 5.27.0 exported the VDV template from private copies. openTILT does no raw conversion. For array 1 the gTILT template was also re-exported and was byte-identical to the original reference export. For array 2 the VDV export was compared with the existing gTILT export.
 
@@ -38,9 +38,16 @@ Only one combination of unit, sign, order and axis matched each pair. Array 1 wa
 - One held frame of array 1 sits at the 540 mm limit on its second flagged segment. Unrounded coordinates flag 57 frames there and both exports flag 56. The total stays at 245.
 - Folders kept under a VDV name can contain gTILT-template files. Judge files by structure.
 
-**Next:** owner review and merge, then P3.3. Still untested: NEAR, rotated, horizontal, other segment lengths, other adjustments, other Raw2Data versions.
+### Next steps
 
-**Owner decisions still open:** single or averaged baseline, survey selection for reports, overlay of manual SI histories, folder monitoring, acceptance of the 0.01 mm difference.
+1. **P3.3 geometry.** With the owner's permission, export NEAR and rotated versions of a private array in Raw2Data. Use them to verify reversed order, a 90-degree rotation and the resultant. Keep refusing settings that have no paired check. Add a third array as another FAR check.
+2. **P3.4 long histories.** Test the larger private arrays, survey selection, incremental updates and speed. Fix the case where a GTL reopened without its project reports one-count VDV differences as conflicts.
+3. **P3.5 array diagnostics.** Show held segments, gaps, sudden steps and temperature where available. Keep all holds until the owner reviews them.
+4. **P3.6 reports.** Compare VDV and gTILT-template figures, tables and PDF pages with native gTILT, including page order. Add manual SI overlays only after checking datum and orientation.
+5. **VWP.** Start with the calibration register and manual readings.
+6. **P3.7 and P3.8 raw conversion.** Feasibility only, after the steps above.
+
+**Owner decisions still open:** single or averaged baseline, survey selection for reports, overlay of manual SI histories, folder monitoring.
 
 ### P3.1D results
 
