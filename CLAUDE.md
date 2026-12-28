@@ -1,5 +1,13 @@
 # openTILT handoff and SAAV roadmap
 
+### P3.3A–C comparison preview
+
+The comparison dialog now reads single resultant time tables, keeps repeated-time rows with a blank rate group, and reports one-sided rates. For complete date sequences it pairs rows in survey order and warns about repeated printed times. Review partial histories manually. Explicit export times must match. This changes comparison only. The importer, geometry holds, rate calculations and plots are unchanged.
+
+On a private native GTL with confirmed 500 mm geometry, two three-zone selections gave 14,208 matching A/B displacements. All 139,594 incremental and 139,712 absolute coordinates matched at print precision, including the initial survey only for absolute. The native latest-increment clock and stored-minute or original-second clocks produce different rates on short intervals. Recomputing from signed readings with original seconds passed 21,294 latest-increment checks. An independent implementation of the 24-hour lookback agreed on the same history. The native tables used latest increment, so an independent native 24-hour export is still needed.
+
+Keep strict review thresholds. Peak resultant differences were below 0.00051 mm for time tables and 0.00061 mm for the depth plot. Nine nonzero depth angles differed by more than 0.001 degree after wrapping, including eight with near-zero A and tiny B. Investigate before claiming parity. Keep zero movement direction undefined. Physical NEAR is still open.
+
 ### P3.3 verification in progress
 
 The P3.2A–C release is on main at ed05150. The new offline comparison tool and tests do not change the app's import mapping. Run `node tests/orientation.js` alongside the three existing suites. The asymmetric test cases cover both quarter turns, re-referencing, zero movement, reflected axes, ambiguous inputs and reversed hold indices.

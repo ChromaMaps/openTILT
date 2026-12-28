@@ -1644,7 +1644,12 @@ if (typeof document !== 'undefined') (function () {
         const warnings = [];
         if (b.hole.trim().toLowerCase() !== holeName(hole).trim().toLowerCase()) warnings.push('Hole names differ. Confirm the reference belongs to this log.');
         if (b.rejected) warnings.push(b.rejected + ' malformed row(s) omitted.');
-        if (b.matched < b.gtiltRows) warnings.push((b.gtiltRows - b.matched) + ' export row(s) have no matching survey date.');
+        if (b.repeated) warnings.push(b.sameSequence ?
+          'Repeated printed times paired in survey order. Confirm the sequence.' :
+          'Repeated printed times in a partial comparison. Check survey pairing before using these results.');
+        const unavailable = b.zones.reduce((n,z) => n + z.mismatches, 0);
+        if (unavailable) warnings.push(unavailable + ' zone rates are available on only one side. Check timestamp precision. Blank rates are not zero.');
+        if (b.matched < b.gtiltRows) warnings.push((b.gtiltRows - b.matched) + ' export row(s) have no matching survey date or time.');
         if (b.missing) warnings.push(b.missing + ' missing or out-of-bounds depth range(s) skipped.');
         if (b.inferred) warnings.push('Unlabelled columns use project ranges. Confirm depths.');
         if (!b.zones.length) warnings.push('No comparable values. Check dates, depth ranges and baseline.');
@@ -1652,18 +1657,19 @@ if (typeof document !== 'undefined') (function () {
         const rows = b.zones.map(z => {
           const max = z.maxDisp;
           const rate = z.maxRate === null ? '—' : z.maxRate.toFixed(5);
-          const match = max <= 0.00050001 && (z.maxRate === null || z.maxRate <= .00005001)
+          const match = !z.mismatches && !(b.repeated && !b.sameSequence) && max <= 0.00050001 && (z.maxRate === null || z.maxRate <= .00005001)
             && z.rows.every(r => Math.abs(r.days-r.jdays) <= r.dayTolerance);
           return `<tr><td>${z.z+1}</td><td>${esc(z.glabel || 'Project range')} / ${esc(z.jlabel)}</td><td>${z.rows.length}</td>
             <td>${max.toFixed(5)}</td><td>${rate}</td><td>${match ? 'Within rounding' : 'Review'}</td></tr>`;
         }).join('');
         const differences = b.zones.flatMap(z => z.rows.map(r => ({...r,zone:z.z+1})))
-          .filter(r => Math.abs(r.g-r.j) > .00050001 || (Number.isFinite(r.gr) && Math.abs(r.gr-r.jr) > .00005001))
-          .sort((a,b) => Math.abs(b.g-b.j)-Math.abs(a.g-a.j)).slice(0,6);
-        return `<h3>Direction ${'AB'[b.dir]} · ${esc(b.hole)} · ${b.matched}/${b.gtiltRows} reference dates paired</h3>
+          .filter(r => r.rateMismatch || Math.abs(r.g-r.j) > .00050001 || (Number.isFinite(r.gr) && Math.abs(r.gr-r.jr) > .00005001))
+          .sort((a,b) => Math.abs(b.g-b.j)-Math.abs(a.g-a.j) || (Math.abs(b.gr-b.jr)||0)-(Math.abs(a.gr-a.jr)||0)).slice(0,6);
+        const showRate = v => Number.isFinite(v) ? v.toFixed(6) : 'blank';
+        return `<h3>Direction ${['A','B','Resultant'][b.dir]} · ${esc(b.hole)} · ${b.matched}/${b.gtiltRows} reference dates paired</h3>
           ${warnings.map(msg => '<p class="badc">'+esc(msg)+'</p>').join('')}
           ${rows ? '<table class="sumtbl"><tr><th>Zone</th><th>Export / comparison depths</th><th>Pairs</th><th>Max Δ mm</th><th>Max Δ mm/day</th><th>Comparison</th></tr>'+rows+'</table>' : ''}
-          ${differences.map(r => '<div>'+esc(r.date)+' · zone '+r.zone+' · gTILT '+r.g+' vs openTILT '+r.j.toFixed(5)+' mm'+(Number.isFinite(r.gr) && Number.isFinite(r.jr) ? ' · '+r.gr+' vs '+r.jr.toFixed(6)+' mm/day' : '')+'</div>').join('')}`;
+          ${differences.map(r => '<div>'+esc(r.date)+' '+esc(r.clock)+' (#'+r.number+') · zone '+r.zone+' · gTILT '+r.g+' vs openTILT '+r.j.toFixed(5)+' mm'+(r.rateMismatch || (Number.isFinite(r.gr) && Number.isFinite(r.jr)) ? ' · '+showRate(r.gr)+' vs '+showRate(r.jr)+' mm/day' : '')+'</div>').join('')}`;
       });
       d.q('#co_res').innerHTML = '<p>Current log: <b>'+esc(holeName(hole))+'</b> · Baseline: '+esc(surveyLabel(base))+
         ' · Corrections '+(opt.corr ? 'on' : 'off')+' · Compression '+(opt.cmp ? 'on' : 'off')+'</p>'+html.join('')+

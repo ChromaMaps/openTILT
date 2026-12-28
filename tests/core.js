@@ -93,6 +93,40 @@ assert.equal(empty.zones.length,0)
 const single = core.parseGtiltOut('Hole No. SYNTH Direction B\n.25/.75\n01022020 1 4 4')
 assert.equal(single[0].rows[0].rate[0],4)
 assert.equal(compare(single[0]).zones[0].maxRate,0)
+// Classic leaves every rate column empty when its rounded time repeats.
+{
+  const header = ['Rates based on latest increment','Hole No. SYNTH Direction = Resultant of A and B',
+    '                    Zone 1    Zone 1','                    .25/.75']
+  const [b] = core.parseGtiltOut([...header,'01012020 0 0 .0000','01022020 1 5 5'].join('\n'))
+  assert.equal(b.dir,2)
+  assert.equal(compare(b).zones[0].maxDisp,0)
+  assert.equal(compare(b).zones[0].maxRate,0)
+  const example = ['Rates based on latest increment','Hole No. SYNTH Direction A',
+    '                    Zone 1    Zone 2    Zone 1    Zone 2',
+    '                    .25/.75   .75/1.25','01012020 .00 0 0 0 0','01012020 .00 2 3']
+  const [a] = core.parseGtiltOut(example.join('\n'))
+  assert.equal(a.rejected,0)
+  assert.deepEqual(a.rows[1].disp,[2,3])
+  assert.equal(a.rows[1].rate,null)
+  const [partial] = core.parseGtiltOut([...example,'01012020 .00 2 3 7','01022020 1 2 3'].join('\n'))
+  assert.equal(partial.rejected,2)
+  const data={S:[zero,zero],days:[0,.0007],zones:[{a:[0,2],ra:[NaN,2880]}]}
+  const check=core.compareOut([a],data)[0]
+  assert.equal(check.repeated,1)
+  assert.equal(check.zones[0].mismatches,1)
+  assert.equal(check.zones[0].maxRate,null)
+  data.zones[0].ra[1]=NaN
+  assert.equal(core.compareOut([a],data)[0].zones[0].mismatches,0)
+  const early={...zero,head:[zero.head[0],'0800'],atlas:{stamp:'2020-01-01 08:00:01'}}
+  const late={...zero,head:[zero.head[0],'0800'],atlas:{stamp:'2020-01-01 08:00:25'}}
+  const [timed]=core.parseGtiltOut('Hole No. SYNTH Direction B\n.25/.75\n2020-01-01 08:00:25 0.000278 1 3600')
+  assert.equal(timed.rows[0].clock,'08:00:25')
+  const tt={S:[early,late],days:[0,24/86400],zones:[{b:[0,1],rb:[NaN,3600]}]}
+  assert.equal(core.compareOut([timed],tt)[0].zones[0].maxDisp,0)
+  assert.equal(core.compareOut([timed],{...tt,S:[early]})[0].matched,0)
+  const rounded={...a,rows:a.rows.map(r=>({...r,days:.01}))}
+  assert.equal(core.compareOut([rounded],{...data,days:[.006,.009]})[0].zones[0].maxDisp,0)
+}
 const malformed = core.parseGtiltOut(prn+'\n01032020 2 0 bad 0 4')
 assert.equal(malformed[1].rejected,1)
 console.log('Passed RPP scaling, checksums, resultant, paired PRN and single-axis rate checks.')

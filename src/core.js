@@ -1469,11 +1469,12 @@ function parseGtiltOut(text) {
   let group = [], positions = [], pendingBasis = '';
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
-    const header = /Hole No\.?\s*(.*?)\s+Direction\s+([AB])\b/i.exec(line);
+    const header = /Hole No\.?\s*(.*?)\s+Direction\s*(?:=\s*)?(Resultant(?: of A and B)?|[AB])\b/i.exec(line);
     if (header) {
       // A paired PRN has two displacement series. Only single-axis tables carry rates.
-      const directions = Array.from(line.slice(header.index).matchAll(/\bDirection\s+([AB])\b/gi), m => m[1].toUpperCase());
-      group = directions.map(axis => ({ hole: header[1].trim(), dir: axis === 'B' ? 1 : 0,
+      const directions = /^Resultant/i.test(header[2]) ? ['R'] :
+        Array.from(line.slice(header.index).matchAll(/\bDirection\s*=?\s*([AB])\b/gi), m => m[1].toUpperCase());
+      group = directions.map(axis => ({ hole: header[1].trim(), dir: 'ABR'.indexOf(axis),
         paired: directions.length === 2, labels: [], basis: pendingBasis, rows: [], rejected: 0 }));
       pendingBasis = '';
       blocks.push(...group);
@@ -1499,18 +1500,24 @@ function parseGtiltOut(text) {
       group.forEach((b,i) => b.labels = cols.slice(i * width,(i+1) * width));
       continue;
     }
-    const row = /^(\d{4}-\d{2}-\d{2}|\d{8})\s+(.+)$/.exec(line);
+    const row = /^(\d{4}-\d{2}-\d{2}|\d{8})\s+(?:((?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)\s+)?(.+)$/.exec(line);
     if (!row) continue;
-    const values = row[2].split(/\s+/).map(Number);
-    const k = (values.length - 1) / 2;
+    const values = row[3].split(/\s+/).map(Number);
+    // Classic omits the entire rate group when its clock has not advanced.
+    // Only accept that shorter layout with explicit zone headings and a
+    // previous row at the same printed time. Never infer a zero rate.
+    const width = positions.length / 2, prior = group[0].rows.at(-1);
+    const d = row[1], date = d.length === 8 ? d.slice(4)+'-'+d.slice(0,2)+'-'+d.slice(2,4) : d;
+    const blank = group.length===1 && width>0 && values.length===1+width &&
+      /latest increment/i.test(group[0].basis) && prior?.date===date && prior.days===values[0];
+    const k = blank ? width : (values.length - 1) / 2;
     if (!values.every(Number.isFinite) || !Number.isInteger(k) || k < 1 ||
-        (group.length === 2 && positions.length && positions.length !== 2*k)) {
+        (positions.length && width !== k)) {
       group.forEach(b => b.rejected++);
       continue;
     }
-    const d = row[1], date = d.length === 8 ? d.slice(4)+'-'+d.slice(0,2)+'-'+d.slice(2,4) : d;
-    group.forEach((b,i) => b.rows.push({date, days:values[0], disp:values.slice(1+i*k,1+(i+1)*k),
-      rate:b.paired ? null : values.slice(1+k)}));
+    group.forEach((b,i) => b.rows.push({date, clock:row[2], days:values[0], disp:values.slice(1+i*k,1+(i+1)*k),
+      rate:b.paired || blank ? null : values.slice(1+k)}));
   }
   return blocks.filter(b => b.rows.length || b.rejected);
 }
@@ -1528,11 +1535,24 @@ function referenceZones(b, fallback) {
   return zones;
 }
 function compareOut(blocks, T) {
-  const mine = T.S.map((s,i) => ({date:isoDay(surveyWhen(s)), i}));
+  const mine = T.S.map((s,i) => ({date:isoDay(surveyWhen(s)), clock:dtClock(s).label, i}));
   return blocks.map(b => {
     const used = new Set(), pairs = [];
+    const sameTime = (r,x) => r.date===x.date && (!r.clock || x.clock===r.clock);
+    const sameSequence = !b.rejected && b.rows.length===mine.length &&
+      b.rows.every((r,i) => sameTime(r,mine[i]));
+    const repeated = new Set();
+    const keys = new Set();
     for (const r of b.rows) {
-      const choices = mine.filter(x => x.date === r.date && !used.has(x.i));
+      const clock = r.date+' '+r.days;
+      if (keys.has(clock)) repeated.add(clock);
+      keys.add(clock);
+      if (sameSequence) {
+        // Nearest elapsed day can swap adjacent rows once the export rounds time.
+        pairs.push([r,pairs.length]);
+        continue;
+      }
+      const choices = mine.filter(x => sameTime(r,x) && !used.has(x.i));
       choices.sort((x,y) => Math.abs(T.days[x.i]-r.days)-Math.abs(T.days[y.i]-r.days));
       if (choices.length) { used.add(choices[0].i); pairs.push([r,choices[0].i]); }
     }
@@ -1540,16 +1560,23 @@ function compareOut(blocks, T) {
     for (let z=0; z<Math.min(b.rows[0]?.disp.length || 0,T.zones.length); z++) {
       const zone = T.zones[z];
       if (!zone || !pairs.length) continue;
-      const key = b.dir ? 'b' : 'a', rk = b.dir ? 'rb' : 'ra';
-      const rows = pairs.map(([r,i]) => ({date:r.date,g:r.disp[z],j:zone[key][i],
-        dayTolerance:Math.abs(r.days)>=1000 ? .500001 : .005001, gr:r.rate ? r.rate[z] : null, jr:zone[rk][i],days:r.days,jdays:T.days[i]}));
+      const key = ['a','b','res'][b.dir], rk = ['ra','rb','rr'][b.dir];
+      const rows = pairs.map(([r,i]) => ({date:r.date,clock:mine[i].clock,number:i+1,g:r.disp[z],j:zone[key][i],
+        dayTolerance:r.clock ? .000000501 : Math.abs(r.days)>=1000 ? .500001 : .005001, gr:r.rate ? r.rate[z] : null, jr:zone[rk][i],days:r.days,jdays:T.days[i]}));
       const rates = rows.filter(x => Number.isFinite(x.gr) && Number.isFinite(x.jr));
-      zones.push({z, glabel:b.labels[z] || '', jlabel:zone.label, rows,
+      // A printed zero on the baseline is a placeholder, not a measured rate.
+      const mismatches = rows.filter(x => {
+        x.rateMismatch = !b.paired && !(x.number===1 && x.gr===0 && x.days===0 && x.jdays===0) &&
+          Number.isFinite(x.gr)!==Number.isFinite(x.jr);
+        return x.rateMismatch;
+      }).length;
+      zones.push({z, glabel:b.labels[z] || '', jlabel:zone.label, rows, mismatches,
         maxDisp:Math.max(...rows.map(x => Math.abs(x.g-x.j))),
         maxRate:rates.length ? Math.max(...rates.map(x => Math.abs(x.gr-x.jr))) : null,
         maxDays:Math.max(...rows.map(x => Math.abs(x.days-x.jdays)))});
     }
-    return {hole:b.hole,dir:b.dir,matched:pairs.length,gtiltRows:b.rows.length,opentiltRows:mine.length,zones,basis:b.basis};
+    return {hole:b.hole,dir:b.dir,matched:pairs.length,gtiltRows:b.rows.length,opentiltRows:mine.length,zones,basis:b.basis,
+      repeated:repeated.size,sameSequence};
   });
 }
 function compareReference(h, base, opt, b) {
