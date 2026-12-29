@@ -113,7 +113,7 @@ if (typeof document !== 'undefined') (function () {
     const items = [], ln = d => items.push({ x1: 0, y1: y(d), x2: 100, y2: y(d), a: 0, b: 0, text: '' });
     const L = (st.layers || []).filter(l => isFinite(+l.top) && isFinite(+l.bot)).sort((a, b) => a.top - b.top), done = new Set();
     for (const l of L) { if (!done.has(+l.top)) { ln(+l.top); done.add(+l.top); } if (l.name) items.push({ x1: 3, y1: y((+l.top + +l.bot) / 2), x2: 0, y2: 0, a: 0, b: 0, text: l.name }); if (!done.has(+l.bot)) { ln(+l.bot); done.add(+l.bot); } }
-    for (const m of st.marks || []) if (isFinite(+m.depth)) { items.push({ x1: 0, y1: y(+m.depth), x2: 100, y2: y(+m.depth), a: 0, b: 0, text: '' }); if (m.text) items.push({ x1: 65, y1: y(+m.depth), x2: 0, y2: 0, a: 0, b: 0, text: m.text }); }
+    for (const m of st.marks || []) if (isFinite(+m.depth)) { const placement=['L','R'].includes(m.side)?m.side:''; items.push({ placement, x1: 0, y1: y(+m.depth), x2: 100, y2: y(+m.depth), a: 0, b: 0, text: '' }); if (m.text) items.push({ placement, x1: 65, y1: y(+m.depth), x2: 0, y2: 0, a: 0, b: 0, text: m.text }); }
     return items.map(d => ({ ...d, text: String(d.text).replace(/[\r\n]+/g, ' ') }));
   }
   function stratForSave(h) {
@@ -1742,7 +1742,7 @@ if (typeof document !== 'undefined') (function () {
         const picks = pdfPresetAll()[d.q('#bp_pre').value], pages = [], orig = li; d.say('Building…');
         try {
           if (d.q('#bp_sum').checked) { stash(); pages.push(tablePage('Monitoring summary of all open logs', SUM_HEAD, logRows(), `Generated ${new Date().toLocaleDateString()} · ${opt.corr || opt.cmp ? 'corrected' : 'raw'} data · screening values, not engineering conclusions`)); }
-          for (let i = 0; i < logs.length; i++) { if (i % 3 === 0) { d.say(`Preparing log ${i + 1} of ${logs.length}…`); await new Promise(r => setTimeout(r, 0)); } activate(i); for (const [k, dd] of orderFromPicks(picks)) { const s = pageSvg(k, dd); if (s) pages.push(s); } }
+          for (let i = 0; i < logs.length; i++) { if (i % 3 === 0) { d.say(`Preparing log ${i + 1} of ${logs.length}…`); await new Promise(r => setTimeout(r, 0)); } activate(i); for (const [k, dd] of orderFromPicks(picks)) { pages.push(...reportSheets(k,dd)); } }
           activate(orig); if (!pages.length) { d.say('Nothing to export.'); return false; }
           const imgs = await jpegPages(pages, d);
           const a = document.createElement('a'); a.href = URL.createObjectURL(makePdf(imgs)); a.download = 'openTILT_batch_report.pdf'; a.click(); d.say(`Saved ${pages.length}-page PDF.`);
@@ -1829,14 +1829,92 @@ if (typeof document !== 'undefined') (function () {
     const a = document.createElement('a'); a.href = URL.createObjectURL(makePdf(imgs)); a.download = pages.length === 1 ? `${holeName(logs[idx[0]].hole)}_monitoring_sheet.pdf` : 'openTILT_monitoring_sheets.pdf'; a.click(); d && d.say(`Saved ${pages.length}-page PDF (${idx.length - pages.length ? idx.length - pages.length + ' skipped for lack of data' : 'one page per hole'}).`);
   }
   /* ---------- multi-page PDF export ---------- */
+  // The appendix is opt-in. Use source fields verbatim, including blank slots.
+  function recordPages() {
+    const lines=[];
+    function add(key,value) {
+      const text=String(value??'').replace(/[\x00-\x1f]/g,' ');
+      for(let i=0;i<Math.max(text.length,1);i+=95)lines.push([i?'':key,text.slice(i,i+95)]);
+    }
+    function section(name){ lines.push([null,name]); }
+    section('GTL header');
+    const labels=['Hole','Line 2','Installation','Site','Units','Interval','Offset','Readings','','','','Sensitivity','Surveys'];
+    hole.header.forEach((v,i)=>add((i+1)+'  '+(labels[i]||'Header'),v));
+    section('Geology and stratigraphy  /  depths in metres');
+    const st=holeExtra().strat||{},native=gdrawShown(hole);
+    if(hole.stratBad)add('Warning','Unreadable native drawings. Check the source file.');
+    for(const l of st.layers||[])add('Layer',l.top+' to '+l.bot+' m   '+(l.name||''));
+    for(const m of st.marks||[])add('Marker',m.depth+' m   '+(m.side||'both')+'   '+(m.text||''));
+    if(!native.length&&!st.layers?.length&&!st.marks?.length)add('Records','None');
+    const elev=Number(hdrElev(hole)||0);
+    for(const item of native){
+      const note=/^[ABXY]$/.test(item.placement),label=item.text.trim()&&item.x2===0&&item.y2===0;
+      const position=note?'page Y '+item.y1:(+(elev-item.y1).toFixed(3))+' m'+(label?'':' to '+(+(elev-item.y2).toFixed(3))+' m');
+      add('GTL '+(item.placement||'both'),position+'   X '+item.x1+'%   '+item.text);
+    }
+    const sets=[...new Set([base,...selected()].filter(Boolean))];
+    for(const s of sets){
+      section((s===base?'Baseline':'Survey')+'  /  '+surveyLabel(s));
+      const fields=['Date','Start','Finish','Corrections','','Probe'];
+      s.head.forEach((v,i)=>add((i+1)+'  '+(fields[i]||'Field'),v));
+    }
+    const sheets=[[]];
+    let heading='';
+    lines.forEach((row,index)=>{
+      if(row[0]===null){
+        heading=row[1];
+        let size=1;
+        while(size<34 && lines[index+size] && lines[index+size][0]!==null)size++;
+        if(sheets.at(-1).length+size>34)sheets.push([]);
+      }else if(sheets.at(-1).length===34)sheets.push([[null,heading+' (continued)']]);
+      sheets.at(-1).push(row);
+    });
+    return sheets.map((sheet,i)=>pageWrap(
+      '<g font-family="monospace" font-size="11"><text x="46" y="44" font-size="14" font-weight="bold">INCLINOMETER RECORDS</text>'+
+      '<text x="834" y="44" text-anchor="end">'+(i+1)+' / '+sheets.length+'</text>'+
+      '<text x="46" y="65">'+esc(holeName(hole).slice(0,105))+'</text>'+
+      sheet.map(([key,v],j)=>{
+        const y=94+j*16;
+        return key===null?'<path stroke="#333" d="M46 '+(y-12)+'h788"/><text x="46" y="'+y+'" font-weight="bold">'+esc(v.slice(0,108))+'</text>':
+          '<text x="46" y="'+y+'">'+esc(key)+'</text><text xml:space="preserve" x="154" y="'+y+'">'+esc(v)+'</text>';
+      }).join('')+'<path stroke="#333" d="M46 638h788"/><text x="46" y="655">GTL fields in file order   /   Baseline and selected surveys   /   Review before sharing</text></g>'));
+  }
+  function reportSheets(k,axis) {
+    if(k==='records')return recordPages();
+    const svg=pageSvg(k,axis);
+    return svg?[svg]:[];
+  }
+  function reportPreview(pages) {
+    let index=0;
+    const view=dialog('Print preview','<div class="quick"><button id="rp_prev">Previous</button><strong id="rp_count" aria-live="polite"></strong><button id="rp_next">Next</button></div><img id="rp_sheet" alt="Landscape report page" style="display:block;margin:10px auto;width:100%;max-height:67vh;object-fit:contain;border:1px solid #999">',[{label:'Back to layout'}],{wide:true});
+    function draw(){
+      view.q('#rp_count').textContent='Page '+(index+1)+' of '+pages.length;
+      view.q('#rp_prev').disabled=index===0;
+      view.q('#rp_next').disabled=index===pages.length-1;
+      view.q('#rp_sheet').src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(pages[index]);
+    }
+    view.q('#rp_next').onclick=()=>{index++;draw()};
+    view.q('#rp_prev').onclick=()=>{index--;draw()};
+    draw();
+  }
+  function reportStyle(){
+    const style=P();
+    // For GTL-enabled geology print the actual line and label placements,
+    // including panel-specific markers. Keep browser-only shading independent.
+    if(style.strat && holeExtra().geoToGtl && !hole.stratBad){
+      style.gdraw=(style.gdraw||[]).concat(geoDrawItems(hole));
+      style.strat=null;
+    }
+    return style;
+  }
   function pageSvg(pt, d) {
     syncSkew();
     if (pt==='rdt') return pageSvg('dt',2);
-    if (pt.startsWith('pair')) {const pair=pt.slice(4),sets=selected().filter(s=>pair==='ap'||s!==base);return sets.length?profilePage({hole,base,sets,opt,col:0,kind:pair==='ap'?'ap':'cd',P:{...P(),pair},ranges:hole.ranges}):null;}
-    if (pt === 'xy') { const plot = selected().filter(s => s !== base && surveyWhen(s)); if (!plot.length) return null; return xyPage({ hole, base: moveFrom && hole.surveys.includes(moveFrom) ? moveFrom : base, sets: plot.filter(s => s !== (moveFrom || base)), opt, level: moveLevel, P: P() }); }
-    if (pt === 'dt' || pt === 'sst' || pt === 'rate') { const dated = hole.surveys.filter(s => surveyWhen(s) && !s.excluded); if (!hole.ranges.length || !dated.length) return null; return timePage({ hole, base, sets: dated, opt, col: d, kind: pt, ranges: hole.ranges, P: P() }); }
+    if (pt.startsWith('pair')) {const pair=pt.slice(4),sets=selected().filter(s=>pair==='ap'||s!==base);return sets.length?profilePage({hole,base,sets,opt,col:0,kind:pair==='ap'?'ap':'cd',P:{...reportStyle(),pair},ranges:hole.ranges}):null;}
+    if (pt === 'xy') { const plot = selected().filter(s => s !== base && surveyWhen(s)); if (!plot.length) return null; return xyPage({ hole, base: moveFrom && hole.surveys.includes(moveFrom) ? moveFrom : base, sets: plot.filter(s => s !== (moveFrom || base)), opt, level: moveLevel, P: reportStyle() }); }
+    if (pt === 'dt' || pt === 'sst' || pt === 'rate') { const dated = hole.surveys.filter(s => surveyWhen(s) && !s.excluded); if (!hole.ranges.length || !dated.length) return null; return timePage({ hole, base, sets: dated, opt, col: d, kind: pt, ranges: hole.ranges, P: reportStyle() }); }
     const plot = selected().filter(s => pt==='ap'||s !== base); if (!plot.length) return null;
-    return profilePage({ hole, base, sets: plot, opt, col: d, kind: pt, P: P(), ghosts: [], ranges: hole.ranges, hilite: null });
+    return profilePage({ hole, base, sets: plot, opt, col: d, kind: pt, P: reportStyle(), ghosts: [], ranges: hole.ranges, hilite: null });
   }
   const svgToJpeg = (svg, scale, q = 0.93) => new Promise((res, rej) => { const img = new Image(); img.onload = () => { const c = document.createElement('canvas'); c.width = 880 * scale; c.height = 680 * scale; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); const b = atob(c.toDataURL('image/jpeg', q).split(',')[1]), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); res({ bytes: a, w: c.width, h: c.height }); }; img.onerror = () => rej(new Error('Could not draw a page')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
   /* multi-page PDFs: pages are pictures; more than 3 pages use 2x resolution and JPEG quality 0.85 (about 3-4x smaller files), shown with progress */
@@ -1859,7 +1937,7 @@ if (typeof document !== 'undefined') (function () {
     push(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF\n`);
     return new Blob(parts, { type: 'application/pdf' });
   }
-  const PDF_ORDER = ['paircd','pairid','pairap','rdt','cd', 'ap', 'dt', 'sst', 'rate', 'res', 'xy'];
+  const PDF_ORDER = ['records','paircd','pairid','pairap','rdt','cd', 'ap', 'dt', 'sst', 'rate', 'res', 'xy'];
   const PDF_BUILTIN = { 'Classic A+B profiles and DT': ['paircd:2','pairid:2','dt:0','dt:1'], 'Standard report: A profile, A DT, B profile, B DT': ['cd:0', 'dt:0', 'cd:1', 'dt:1'], 'Profiles only (A and B)': ['cd:0', 'cd:1'], 'Profiles + absolute position': ['cd:0', 'ap:0', 'cd:1', 'ap:1'], 'Everything (A, B, resultant, plan view)': ['paircd:2','pairid:2','pairap:2','rdt:2','cd:0', 'ap:0', 'dt:0', 'sst:0', 'rate:0', 'cd:1', 'ap:1', 'dt:1', 'sst:1', 'rate:1', 'res:2', 'xy:2'] };
   const pdfPresetAll = () => ({ ...PDF_BUILTIN, ...(prefs.pdfPresets || {}) });
   function orderFromPicks(picks) { return picks.map(v=>v.split(':')).filter(([k,d])=>PDF_ORDER.includes(k)&&/^[012]$/.test(d)).map(([k,d])=>[k,d==='1'?1:0]); }
@@ -1914,14 +1992,14 @@ if (typeof document !== 'undefined') (function () {
   }
   function pdfDialog() {
     if (!hole) return;
-    const dated = hole.surveys.some(s => surveyWhen(s)), hasT = hole.ranges.length > 0 && dated;
-    const rows = [['paircd','Cumulative A + B',0,0,1],['pairid','Incremental A + B',0,0,1],['pairap','Absolute position A + B',0,0,0],['rdt','Resultant DT',0,0,0],['cd', 'Cumulative + incremental displacement', 1, 1, 0], ['ap', 'Casing profile / absolute position (AP)', 1, 1, 0], ['dt', 'Displacement vs time (DT)', 1, 1, 1], ['sst', 'Shear strain vs time (SST)', 1, 1, 0], ['rate', 'Rate vs time', 1, 1, 0], ['res', 'Resultant displacement + azimuth', 0, 0, 0], ['xy', 'Plan view: movement direction', 0, 0, 0]];
+    const dated = hole.surveys.some(s => surveyWhen(s)&&!s.excluded), hasT = hole.ranges.length > 0 && dated;
+    const rows = [['records','Header, geology and survey subheaders (appendix)',0,0,0],['paircd','Cumulative A + B',0,0,1],['pairid','Incremental A + B',0,0,1],['pairap','Absolute position A + B',0,0,0],['rdt','Resultant DT',0,0,0],['cd', 'Cumulative + incremental displacement', 1, 1, 0], ['ap', 'Casing profile / absolute position (AP)', 1, 1, 0], ['dt', 'Displacement vs time (DT)', 1, 1, 1], ['sst', 'Shear strain vs time (SST)', 1, 1, 0], ['rate', 'Rate vs time', 1, 1, 0], ['res', 'Resultant displacement + azimuth', 0, 0, 0], ['xy', 'Plan view: movement direction', 0, 0, 0]];
     const timeK = k => k === 'rdt' || k === 'dt' || k === 'sst' || k === 'rate';
     const cell = (k, d, on) => { const dis = timeK(k) && !hasT; return `<td style="text-align:center"><input type="checkbox" data-k="${k}" data-d="${d}" ${on && !dis ? 'checked' : ''} ${dis ? 'disabled' : ''}></td>`; };
-    const body = `<div class="info">gTILT Classic · Choose pages and move them with the arrows below. Profiles use ticked surveys. Time plots use all included dated surveys.</div>
+    const body = `<div class="info">gTILT Classic · Drag sections or use the arrows. Preview before printing. The optional appendix includes original field text. Review before sharing. Profiles use ticked surveys. Time plots use all included dated surveys.</div>
       <div class="quick" style="margin-top:8px;gap:6px;flex-wrap:wrap" id="pdf_q"><b>Quick pick</b>${['Classic A+B profiles and DT','Standard report: A profile, A DT, B profile, B DT', 'Profiles only (A and B)', 'Everything (A, B, resultant, plan view)'].map((n, k) => `<button class="sm" data-pq="${esc(n)}">${['Classic A+B','Profiles + displacement-time', 'Profiles only', 'Everything'][k]}</button>`).join('')}</div>
       <div class="quick" style="margin-top:8px;gap:8px;flex-wrap:wrap"><b>Layout</b><select id="pdf_pre"></select><button class="sm" id="pdf_save">Save current as…</button><button class="sm advonly" id="pdf_del">Delete</button></div>
-      <table class="sumtbl" style="margin-top:8px"><tr><th>Plot</th><th>Direction A</th><th>Direction B</th><th>One page</th></tr>${rows.map(([k, t, a, b, def]) => `<tr><td>${t}</td>${a ? cell(k, 0, def) : '<td></td>'}${b ? cell(k, 1, def) : '<td></td>'}${!a ? cell(k, 2, 0) : '<td></td>'}</tr>`).join('')}</table>
+      <table class="sumtbl" style="margin-top:8px"><tr><th>Plot</th><th>Direction A</th><th>Direction B</th><th>One page</th></tr>${rows.map(([k, t, a, b, def]) => `<tr><td>${t}</td>${a ? cell(k, 0, def) : '<td></td>'}${b ? cell(k, 1, def) : '<td></td>'}${!a ? cell(k, 2, def) : '<td></td>'}</tr>`).join('')}</table>
       <div class="hint" style="margin-top:6px"><span id="pdf_n"></span></div><div id="pdf_order" style="max-height:24vh;overflow:auto"></div>`;
     let sequence=pdfPresetAll()['Classic A+B profiles and DT'].slice();
     const curPicks = () => {
@@ -1929,32 +2007,57 @@ if (typeof document !== 'undefined') (function () {
       sequence=[...new Set(sequence.concat(checked))].filter(k=>checked.includes(k));
       return sequence.slice();
     };
-    const order=()=>orderFromPicks(curPicks());
+    function build(){
+      const picks=curPicks(),pages=[],missing=[];
+      for(const [k,axis] of orderFromPicks(picks)){
+        const part=reportSheets(k,axis);
+        if(!part.length)missing.push(rows.find(row=>row[0]===k)[1]);
+        pages.push(...part);
+      }
+      if(missing.length){d.say('Cannot draw '+[...new Set(missing)].join(', ')+'. Check surveys and ranges or remove these sections.');return []}
+      if(!pages.length)d.say('Choose at least one section.');
+      else d.say(pages.length+' pages ready.');
+      return pages;
+    }
     const d = dialog('Export plots to PDF', body, [{ label: 'Close' },
-      { label: 'Print / vector PDF…', onclick: d => { const pg = order(d).map(([k, dd]) => pageSvg(k, dd)).filter(Boolean); if (!pg.length) { d.say('Nothing to export for these choices.'); return false; } const w = window.open('', '_blank'); if (!w) { d.say('The pop-up was blocked. Allow pop-ups for this page, or use Download PDF.'); return false; } w.document.write(`<!doctype html><title>${esc(holeName(hole))}</title><style>@page{size:letter landscape;margin:0}body{margin:0}.p{page-break-after:always;width:100vw}.p svg{width:100%;height:auto;display:block}</style>${pg.map(s => `<div class="p">${s}</div>`).join('')}`); w.document.close(); setTimeout(() => w.print(), 400); return false; } },
-      { label: 'Download PDF', primary: true, onclick: async d => { const list = order(d), svgs = list.map(([k, dd]) => pageSvg(k, dd)), skipped = list.filter((_, i) => !svgs[i]).length, pg = svgs.filter(Boolean); if (!pg.length) { d.say('Nothing to export for these choices (tick surveys other than the baseline first).'); return false; } d.say(`Building ${pg.length} page(s)…`); try { const imgs = await jpegPages(pg, d); const blob = makePdf(imgs), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${holeName(hole)}_plots.pdf`; a.click(); d.say(`Saved ${pg.length}-page PDF${skipped ? ` (${skipped} plot(s) skipped: nothing to draw)` : ''}.`); } catch (e) { d.say(e.message); } return false; } }]);
+      { label:'Preview', onclick:()=>{const pages=build();if(pages.length)reportPreview(pages);return false} },
+      { label: 'Print / vector PDF…', onclick: d => { const pg=build(); if(!pg.length)return false; const w = window.open('', '_blank'); if (!w) { d.say('The pop-up was blocked. Allow pop-ups for this page, or use Download PDF.'); return false; } w.document.write(`<!doctype html><title>${esc(holeName(hole))}</title><style>@page{size:letter landscape;margin:0}body{margin:0}.p{width:11in;height:8.5in;break-inside:avoid}.p+.p{break-before:page}.p svg{width:100%;height:100%;display:block}</style>${pg.map(s => `<div class="p">${s}</div>`).join('')}`); w.document.close(); setTimeout(() => w.print(), 400); return false; } },
+      { label: 'Download PDF', primary: true, onclick: async d => { const pg=build(); if(!pg.length)return false; d.say(`Building ${pg.length} page(s)…`); try { const imgs = await jpegPages(pg, d); const blob = makePdf(imgs), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${holeName(hole)}_plots.pdf`; a.click(); d.say(`Saved ${pg.length}-page PDF.`); } catch (e) { d.say(e.message); } return false; } }]);
 
     const fillPre = sel => { const all = pdfPresetAll(); d.q('#pdf_pre').innerHTML = '<option value="">(choose a saved layout)</option>' + Object.keys(all).map(k => `<option ${k === sel ? 'selected' : ''}>${esc(k)}</option>`).join(''); };
     fillPre('');
     d.qa('[data-pq]').forEach(b => { b.onclick = () => { d.q('#pdf_pre').value = b.dataset.pq; d.q('#pdf_pre').onchange({ target: d.q('#pdf_pre') }); }; });
     d.q('#pdf_pre').onchange = e => { const p = pdfPresetAll()[e.target.value]; if (!p) return; sequence=p.slice(); d.qa('input[data-k]').forEach(i => { i.checked = !i.disabled && p.includes(i.dataset.k + ':' + i.dataset.d); }); upd(); };
-    d.q('#pdf_save').onclick = async () => { const nm = ((await askText('Save page layout', 'Name for this page layout:', '', 'Save', true)) || '').trim(); if (!nm) return; prefs.pdfPresets = { ...(prefs.pdfPresets || {}), [nm]: curPicks() }; savePrefs(); fillPre(nm); d.say('Saved. It is also available in Batch PDF.'); };
+    d.q('#pdf_save').onclick = async () => { const nm = ((await askText('Save page layout', 'Name for this page layout:', '', 'Save', true)) || '').trim(); if (!nm) return; if(!curPicks().length){d.say('Choose a section first.');return;} if(Object.hasOwn(PDF_BUILTIN,nm)){d.say('Choose a different name from the built-in layouts.');return;} prefs.pdfPresets = { ...(prefs.pdfPresets || {}), [nm]: curPicks() }; savePrefs(); fillPre(nm); d.say('Saved. It is also available in Batch PDF.'); };
     d.q('#pdf_del').onclick = () => { const nm = d.q('#pdf_pre').value; if (!nm) return; if (PDF_BUILTIN[nm]) { d.say('Built-in layouts cannot be deleted.'); return; } const p = { ...(prefs.pdfPresets || {}) }; delete p[nm]; prefs.pdfPresets = p; savePrefs(); fillPre(''); };
     const upd = () => {
       const list=curPicks();
-      d.q('#pdf_n').textContent=list.length+' pages in print order';
+      d.q('#pdf_n').textContent=list.length+' sections in print order'+(list.includes('records:2')?' · Appendix includes '+new Set([base,...selected()].filter(Boolean)).size+' survey records, including the baseline.':'');
       const box=d.q('#pdf_order');
       box.innerHTML=list.map((key,i)=>{
         const [k,c]=key.split(':'),title=rows.find(r=>r[0]===k)[1];
-        return '<div style="display:flex;align-items:center;gap:6px;padding:3px;border-bottom:1px solid #ddd"><b>'+(i+1)+'</b><span style="flex:1">'+esc(title)+(c==='2'?'':' · '+'AB'[c])+'</span>'+[-1,1].map(n=>'<button class="sm" data-move="'+i+','+n+'" aria-label="Move page '+(i+1)+(n<0?' up':' down')+'" '+(list[i+n]?'':'disabled')+'>'+(n<0?'↑':'↓')+'</button>').join('')+'</div>';
+        return '<div draggable="true" data-section="'+i+'" style="cursor:grab;display:flex;align-items:center;gap:6px;padding:3px;border-bottom:1px solid #ddd"><b>'+(i+1)+'</b><span style="flex:1">'+esc(title)+(c==='2'?'':' · '+'AB'[c])+'</span>'+[-1,1].map(n=>'<button class="sm" data-move="'+i+','+n+'" aria-label="Move page '+(i+1)+(n<0?' up':' down')+'" '+(list[i+n]?'':'disabled')+'>'+(n<0?'↑':'↓')+'</button>').join('')+'</div>';
       }).join('');
+      let moving=null;
+      for(const row of d.qa('[data-section]')){
+        row.ondragstart=e=>{moving=+row.dataset.section;e.dataTransfer.setData('text/plain',String(moving));};
+        row.ondragover=e=>{if(moving!==null){e.preventDefault();row.style.outline='2px solid #21729c'}};
+        row.ondragleave=()=>{row.style.outline=''};
+        row.ondragend=()=>{moving=null;row.style.outline=''};
+        row.ondrop=e=>{
+          e.preventDefault();
+          if(moving===null)return;
+          sequence.splice(+row.dataset.section,0,sequence.splice(moving,1)[0]);
+          d.q('#pdf_pre').value='';upd();
+        };
+      }
       d.qa('[data-move]').forEach(b=>b.onclick=()=>{
         const [i,n]=b.dataset.move.split(',').map(Number);
         [sequence[i],sequence[i+n]]=[sequence[i+n],sequence[i]];
         d.q('#pdf_pre').value='';upd();
       });
     };
-    d.qa('input[data-k]').forEach(i => { i.onchange = upd; }); upd();
+    d.qa('input[data-k]').forEach(i => { i.onchange = ()=>{d.q('#pdf_pre').value='';upd()}; }); upd();
   }
   function savePng() {
     const svg = $('view').querySelector('svg'); if (!svg) return;
@@ -2444,6 +2547,7 @@ if (typeof document !== 'undefined') (function () {
   window.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; document.body.classList.add('dragging'); }, true);
   window.addEventListener('dragleave', e => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove('dragging'); }, true);
   window.addEventListener('drop', e => {
+    if(!hasFiles(e) && e.target.closest?.('#pdf_order'))return;
     e.preventDefault(); e.stopPropagation(); dragDepth = 0; document.body.classList.remove('dragging');
     if (!hasFiles(e)) return;
     // The browser empties the drop data as soon as this handler returns: grab files AND folder entries now, read them afterwards.
