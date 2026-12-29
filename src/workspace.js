@@ -1734,21 +1734,70 @@ if (typeof document !== 'undefined') (function () {
     }
   }
   /* ---------- batch PDF for every open log ---------- */
-  async function batchPdfDialog() {
-    if (!logs.length) return; const keys = Object.keys(pdfPresetAll());
-    const d = dialog('Batch PDF: all open logs', `<div class="info">Builds one PDF with a summary table of all open logs followed by the chosen pages for each log. Each log uses its own baseline, ticked surveys, scales, ranges and orientation.</div>
-      <div class="quick" style="margin:8px 0;gap:12px;flex-wrap:wrap"><label>Pages per log <select id="bp_pre">${keys.map(k => `<option>${esc(k)}</option>`).join('')}</select></label><label><input type="checkbox" id="bp_sum" checked> summary table first</label></div><div class="hint">Pages that cannot be drawn for a log (for example DT without ranges) are skipped.</div>`,
-      [{ label: 'Close' }, { label: 'Download PDF', primary: true, onclick: async () => {
-        const picks = pdfPresetAll()[d.q('#bp_pre').value], pages = [], orig = li; d.say('Building…');
-        try {
-          if (d.q('#bp_sum').checked) { stash(); pages.push(tablePage('Monitoring summary of all open logs', SUM_HEAD, logRows(), `Generated ${new Date().toLocaleDateString()} · ${opt.corr || opt.cmp ? 'corrected' : 'raw'} data · screening values, not engineering conclusions`)); }
-          for (let i = 0; i < logs.length; i++) { if (i % 3 === 0) { d.say(`Preparing log ${i + 1} of ${logs.length}…`); await new Promise(r => setTimeout(r, 0)); } activate(i); for (const [k, dd] of orderFromPicks(picks)) { pages.push(...reportSheets(k,dd)); } }
-          activate(orig); if (!pages.length) { d.say('Nothing to export.'); return false; }
-          const imgs = await jpegPages(pages, d);
-          const a = document.createElement('a'); a.href = URL.createObjectURL(makePdf(imgs)); a.download = 'openTILT_batch_report.pdf'; a.click(); d.say(`Saved ${pages.length}-page PDF.`);
-        } catch (e) { d.say(e.message); try { activate(orig); } catch (x) {} }
-        return false;
-      } }]);
+  function batchPdfDialog() {
+    if(!logs.length)return;
+    const presets=pdfPresetAll();
+    const d=dialog('Batch PDF: all open logs',
+      '<div class="info">Each log uses its own baseline, selected surveys, geometry and clock. The records appendix may contain private field notes.</div>'+
+      '<div class="quick"><label>Layout <select id="bp_pre">'+Object.keys(presets).map(k=>'<option>'+esc(k)+'</option>').join('')+'</select></label>'+
+      '<label><input type="checkbox" id="bp_sum" checked> Summary first</label></div>'+
+      '<div id="bp_sections" class="hint"></div><div id="bp_status" style="max-height:35vh;overflow:auto" aria-live="polite"></div>'+
+      '<label><input type="checkbox" id="bp_skip"> Allow missing sections listed above</label>',
+      [{label:'Close'},{label:'Check pages',onclick:()=>run('check')},{label:'Preview',onclick:()=>run('preview')},
+       {label:'Download PDF',primary:true,onclick:()=>run('download')}],{wide:true});
+    const reset=()=>{
+      const picks=presets[d.q('#bp_pre').value];
+      d.q('#bp_sections').textContent=picks.map(reportName).join(' / ');
+      d.q('#bp_skip').checked=false;
+      d.q('#bp_skip').disabled=true;
+      d.q('#bp_status').textContent='Check pages to review all '+logs.length+' logs.';
+      d.say('');
+    };
+    d.q('#bp_pre').onchange=reset;
+    d.q('#bp_sum').onchange=reset;
+    reset();
+    async function run(action){
+      const picks=presets[d.q('#bp_pre').value],pages=[],status=[],orig=li;
+      const summary=d.q('#bp_sum').checked, allow=d.q('#bp_skip').checked;
+      const controls=d.qa('select,input');
+      controls.forEach(el=>el.disabled=true);
+      let missing=0,drawn=0;
+      try{
+        try{
+          if(summary)pages.push(...summaryPages(logRows()));
+          for(let i=0;i<logs.length;i++){
+            activate(i);
+            const start=pages.length,absent=[],cache=new Map();
+            for(const pick of picks){
+              const [pair]=orderFromPicks([pick]);
+              const sheets=pair?reportSheets(...pair,cache):[];
+              if(!sheets.length)absent.push(reportName(pick));
+              pages.push(...sheets);
+            }
+            const count=pages.length-start;
+            drawn+=count;
+            missing+=absent.length;
+            status.push('<tr><td>'+esc(holeName(hole))+'</td><td>'+(count?(start+1)+'-'+pages.length:'None')+'</td><td>'+esc(absent.join(', ')||'Complete')+'</td></tr>');
+          }
+        }finally{activate(orig)}
+        d.q('#bp_status').innerHTML='<table class="sumtbl"><tr><th>Log</th><th>Pages</th><th>Missing sections</th></tr>'+status.join('')+'</table>';
+        if(!drawn){d.say('No report sections available. Check surveys and ranges.');return false}
+        if(missing&&!allow){d.say(missing+' section(s) unavailable. Fix the inputs or explicitly allow omissions.');return false}
+        d.say(pages.length+' pages across '+logs.length+' logs.');
+        if(action==='preview')reportPreview(pages);
+        if(action==='download'){
+          const imgs=await jpegPages(pages,d);
+          const a=document.createElement('a');
+          a.href=URL.createObjectURL(makePdf(imgs));
+          a.download='openTILT_batch_report.pdf';
+          a.click();
+          setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+          d.say('Saved '+pages.length+' pages. '+missing+' sections omitted.');
+        }
+      }catch(e){d.say(e.message)}
+      finally{controls.forEach(el=>el.disabled=false);d.q('#bp_skip').disabled=!missing}
+      return false;
+    }
   }
   /* ---------- one-page monitoring sheet (per instrument) ---------- */
   const wrapTxt = (t, n) => { const out = []; for (const para of String(t || '').split('\n')) { let cur = ''; for (const w of para.split(/\s+/)) { if ((cur + ' ' + w).trim().length > n) { out.push(cur); cur = w; } else cur = (cur + ' ' + w).trim(); } out.push(cur); } return out; };
@@ -1879,26 +1928,45 @@ if (typeof document !== 'undefined') (function () {
           '<text x="46" y="'+y+'">'+esc(key)+'</text><text xml:space="preserve" x="154" y="'+y+'">'+esc(v)+'</text>';
       }).join('')+'<path stroke="#333" d="M46 638h788"/><text x="46" y="655">GTL fields in file order   /   Baseline and selected surveys   /   Review before sharing</text></g>'));
   }
-  function reportSheets(k,axis) {
+  const TABLE_KEYS=['tab24','rtab24','tabprev','rtabprev'];
+  function reportName(pick){
+    const [key,d]=pick.split(':');
+    const names={paircd:'Cumulative A+B',pairid:'Incremental A+B',pairap:'Absolute A+B',cd:'Combined profile',ap:'Absolute',dt:'DT',rdt:'Resultant DT',sst:'Shear strain',rate:'Rate',res:'Resultant',xy:'Plan',records:'Records appendix',tab24:'24 h table',rtab24:'24 h resultant table',tabprev:'Latest table',rtabprev:'Latest resultant table'};
+    return (names[key]||key)+(d==='2'?'':' '+'AB'[d]);
+  }
+  function reportSheets(k,axis,cache=new Map()) {
+    if(TABLE_KEYS.includes(k)){
+      if(!hole.ranges.length||!base||!surveyWhen(base))return [];
+      syncSkew();
+      const previous=k.endsWith('prev'),hours=previous ? .001 : 24;
+      if(!cache.has(hours))cache.set(hours,dtTable(hole,base,opt,hole.surveys,hole.ranges,hours));
+      return dtReportPages(hole,base,opt,cache.get(hours),k.startsWith('r')?2:axis,previous);
+    }
     if(k==='records')return recordPages();
     const svg=pageSvg(k,axis);
     return svg?[svg]:[];
   }
   function reportPreview(pages) {
     let index=0;
-    const view=dialog('Print preview','<div class="quick"><button id="rp_prev">Previous</button><strong id="rp_count" aria-live="polite"></strong><button id="rp_next">Next</button></div><img id="rp_sheet" alt="Landscape report page" style="display:block;margin:10px auto;width:100%;max-height:67vh;object-fit:contain;border:1px solid #999">',[{label:'Back to layout'}],{wide:true});
+    const view=dialog('Print preview','<div class="quick"><button id="rp_prev">Previous</button><strong id="rp_count" aria-live="polite"></strong><button id="rp_next">Next</button><label>Go to page <input type="number" min="1" step="1" style="width:6em" id="rp_jump"></label></div><img id="rp_sheet" alt="Landscape report page" style="display:block;margin:10px auto;width:100%;max-height:67vh;object-fit:contain;border:1px solid #999">',[{label:'Back to layout'}],{wide:true});
     function draw(){
       view.q('#rp_count').textContent='Page '+(index+1)+' of '+pages.length;
+      view.q('#rp_jump').value=index+1;
       view.q('#rp_prev').disabled=index===0;
       view.q('#rp_next').disabled=index===pages.length-1;
       view.q('#rp_sheet').src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(pages[index]);
     }
+    const jump=view.q('#rp_jump');
+    jump.max=pages.length;
+    jump.onchange=()=>{if(jump.value && jump.validity.valid)index=jump.valueAsNumber-1;draw()};
+    jump.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();jump.blur()}};
     view.q('#rp_next').onclick=()=>{index++;draw()};
     view.q('#rp_prev').onclick=()=>{index--;draw()};
     draw();
   }
   function reportStyle(){
     const style=P();
+    style.report=true;
     // For GTL-enabled geology print the actual line and label placements,
     // including panel-specific markers. Keep browser-only shading independent.
     if(style.strat && holeExtra().geoToGtl && !hole.stratBad){
@@ -1937,8 +2005,8 @@ if (typeof document !== 'undefined') (function () {
     push(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF\n`);
     return new Blob(parts, { type: 'application/pdf' });
   }
-  const PDF_ORDER = ['records','paircd','pairid','pairap','rdt','cd', 'ap', 'dt', 'sst', 'rate', 'res', 'xy'];
-  const PDF_BUILTIN = { 'Classic A+B profiles and DT': ['paircd:2','pairid:2','dt:0','dt:1'], 'Standard report: A profile, A DT, B profile, B DT': ['cd:0', 'dt:0', 'cd:1', 'dt:1'], 'Profiles only (A and B)': ['cd:0', 'cd:1'], 'Profiles + absolute position': ['cd:0', 'ap:0', 'cd:1', 'ap:1'], 'Everything (A, B, resultant, plan view)': ['paircd:2','pairid:2','pairap:2','rdt:2','cd:0', 'ap:0', 'dt:0', 'sst:0', 'rate:0', 'cd:1', 'ap:1', 'dt:1', 'sst:1', 'rate:1', 'res:2', 'xy:2'] };
+  const PDF_ORDER = [...TABLE_KEYS,'records','paircd','pairid','pairap','rdt','cd', 'ap', 'dt', 'sst', 'rate', 'res', 'xy'];
+  const PDF_BUILTIN = { 'Classic A+B profiles and DT': ['paircd:2','pairid:2','dt:0','dt:1'], 'Complete Classic report': ['paircd:2','pairid:2','pairap:2','dt:0','dt:1','rdt:2','tab24:0','tab24:1','rtab24:2','records:2'], 'Standard report: A profile, A DT, B profile, B DT': ['cd:0', 'dt:0', 'cd:1', 'dt:1'], 'Profiles only (A and B)': ['cd:0', 'cd:1'], 'Profiles + absolute position': ['cd:0', 'ap:0', 'cd:1', 'ap:1'], 'Everything (A, B, resultant, plan view)': ['paircd:2','pairid:2','pairap:2','rdt:2','cd:0', 'ap:0', 'dt:0', 'sst:0', 'rate:0', 'cd:1', 'ap:1', 'dt:1', 'sst:1', 'rate:1', 'res:2', 'xy:2'] };
   const pdfPresetAll = () => ({ ...PDF_BUILTIN, ...(prefs.pdfPresets || {}) });
   function orderFromPicks(picks) { return picks.map(v=>v.split(':')).filter(([k,d])=>PDF_ORDER.includes(k)&&/^[012]$/.test(d)).map(([k,d])=>[k,d==='1'?1:0]); }
   function countSelect(imp) {
@@ -1993,13 +2061,13 @@ if (typeof document !== 'undefined') (function () {
   function pdfDialog() {
     if (!hole) return;
     const dated = hole.surveys.some(s => surveyWhen(s)&&!s.excluded), hasT = hole.ranges.length > 0 && dated;
-    const rows = [['records','Header, geology and survey subheaders (appendix)',0,0,0],['paircd','Cumulative A + B',0,0,1],['pairid','Incremental A + B',0,0,1],['pairap','Absolute position A + B',0,0,0],['rdt','Resultant DT',0,0,0],['cd', 'Cumulative + incremental displacement', 1, 1, 0], ['ap', 'Casing profile / absolute position (AP)', 1, 1, 0], ['dt', 'Displacement vs time (DT)', 1, 1, 1], ['sst', 'Shear strain vs time (SST)', 1, 1, 0], ['rate', 'Rate vs time', 1, 1, 0], ['res', 'Resultant displacement + azimuth', 0, 0, 0], ['xy', 'Plan view: movement direction', 0, 0, 0]];
-    const timeK = k => k === 'rdt' || k === 'dt' || k === 'sst' || k === 'rate';
+    const rows = [['tab24','DT table, 24-hour lookback',1,1,0],['rtab24','Resultant table, 24-hour lookback',0,0,0],['tabprev','DT table, latest increment',1,1,0],['rtabprev','Resultant table, latest increment',0,0,0],['records','Header, geology and survey subheaders (appendix)',0,0,0],['paircd','Cumulative A + B',0,0,1],['pairid','Incremental A + B',0,0,1],['pairap','Absolute position A + B',0,0,0],['rdt','Resultant DT',0,0,0],['cd', 'Cumulative + incremental displacement', 1, 1, 0], ['ap', 'Casing profile / absolute position (AP)', 1, 1, 0], ['dt', 'Displacement vs time (DT)', 1, 1, 1], ['sst', 'Shear strain vs time (SST)', 1, 1, 0], ['rate', 'Rate vs time', 1, 1, 0], ['res', 'Resultant displacement + azimuth', 0, 0, 0], ['xy', 'Plan view: movement direction', 0, 0, 0]];
+    const timeK = k => TABLE_KEYS.includes(k) || k === 'rdt' || k === 'dt' || k === 'sst' || k === 'rate';
     const cell = (k, d, on) => { const dis = timeK(k) && !hasT; return `<td style="text-align:center"><input type="checkbox" data-k="${k}" data-d="${d}" ${on && !dis ? 'checked' : ''} ${dis ? 'disabled' : ''}></td>`; };
-    const body = `<div class="info">gTILT Classic · Drag sections or use the arrows. Preview before printing. The optional appendix includes original field text. Review before sharing. Profiles use ticked surveys. Time plots use all included dated surveys.</div>
-      <div class="quick" style="margin-top:8px;gap:6px;flex-wrap:wrap" id="pdf_q"><b>Quick pick</b>${['Classic A+B profiles and DT','Standard report: A profile, A DT, B profile, B DT', 'Profiles only (A and B)', 'Everything (A, B, resultant, plan view)'].map((n, k) => `<button class="sm" data-pq="${esc(n)}">${['Classic A+B','Profiles + displacement-time', 'Profiles only', 'Everything'][k]}</button>`).join('')}</div>
-      <div class="quick" style="margin-top:8px;gap:8px;flex-wrap:wrap"><b>Layout</b><select id="pdf_pre"></select><button class="sm" id="pdf_save">Save current as…</button><button class="sm advonly" id="pdf_del">Delete</button></div>
-      <table class="sumtbl" style="margin-top:8px"><tr><th>Plot</th><th>Direction A</th><th>Direction B</th><th>One page</th></tr>${rows.map(([k, t, a, b, def]) => `<tr><td>${t}</td>${a ? cell(k, 0, def) : '<td></td>'}${b ? cell(k, 1, def) : '<td></td>'}${!a ? cell(k, 2, def) : '<td></td>'}</tr>`).join('')}</table>
+    const body = `<div class="info">gTILT Classic · Drag sections or use the arrows. Preview before printing. The optional appendix includes original field text. Review before sharing. Profiles use ticked surveys. Time plots and tables use all included dated surveys. Complete report includes 24-hour tables and the records appendix.</div>
+      <div class="quick" style="margin-top:8px;gap:6px;flex-wrap:wrap" id="pdf_q"><b>Quick pick</b>${['Complete Classic report','Classic A+B profiles and DT','Standard report: A profile, A DT, B profile, B DT', 'Profiles only (A and B)', 'Everything (A, B, resultant, plan view)'].map((n, k) => `<button class="sm" data-pq="${esc(n)}">${['Complete report','Classic A+B','Profiles + displacement-time', 'Profiles only', 'Everything'][k]}</button>`).join('')}</div>
+      <div class="quick" style="margin-top:8px;gap:8px;flex-wrap:wrap"><b>Layout</b><select id="pdf_pre"></select><button class="sm" id="pdf_save">Save as</button><button class="sm" id="pdf_update">Update layout</button><button class="sm" id="pdf_del">Delete</button></div>
+      <table class="sumtbl" style="margin-top:8px"><tr><th>Section</th><th>Direction A</th><th>Direction B</th><th>Combined</th></tr>${rows.map(([k, t, a, b, def]) => `<tr><td>${t}</td>${a ? cell(k, 0, def) : '<td></td>'}${b ? cell(k, 1, def) : '<td></td>'}${!a ? cell(k, 2, def) : '<td></td>'}</tr>`).join('')}</table>
       <div class="hint" style="margin-top:6px"><span id="pdf_n"></span></div><div id="pdf_order" style="max-height:24vh;overflow:auto"></div>`;
     let sequence=pdfPresetAll()['Classic A+B profiles and DT'].slice();
     const curPicks = () => {
@@ -2008,9 +2076,9 @@ if (typeof document !== 'undefined') (function () {
       return sequence.slice();
     };
     function build(){
-      const picks=curPicks(),pages=[],missing=[];
+      const picks=curPicks(),pages=[],missing=[],cache=new Map();
       for(const [k,axis] of orderFromPicks(picks)){
-        const part=reportSheets(k,axis);
+        const part=reportSheets(k,axis,cache);
         if(!part.length)missing.push(rows.find(row=>row[0]===k)[1]);
         pages.push(...part);
       }
@@ -2027,11 +2095,22 @@ if (typeof document !== 'undefined') (function () {
     const fillPre = sel => { const all = pdfPresetAll(); d.q('#pdf_pre').innerHTML = '<option value="">(choose a saved layout)</option>' + Object.keys(all).map(k => `<option ${k === sel ? 'selected' : ''}>${esc(k)}</option>`).join(''); };
     fillPre('');
     d.qa('[data-pq]').forEach(b => { b.onclick = () => { d.q('#pdf_pre').value = b.dataset.pq; d.q('#pdf_pre').onchange({ target: d.q('#pdf_pre') }); }; });
-    d.q('#pdf_pre').onchange = e => { const p = pdfPresetAll()[e.target.value]; if (!p) return; sequence=p.slice(); d.qa('input[data-k]').forEach(i => { i.checked = !i.disabled && p.includes(i.dataset.k + ':' + i.dataset.d); }); upd(); };
-    d.q('#pdf_save').onclick = async () => { const nm = ((await askText('Save page layout', 'Name for this page layout:', '', 'Save', true)) || '').trim(); if (!nm) return; if(!curPicks().length){d.say('Choose a section first.');return;} if(Object.hasOwn(PDF_BUILTIN,nm)){d.say('Choose a different name from the built-in layouts.');return;} prefs.pdfPresets = { ...(prefs.pdfPresets || {}), [nm]: curPicks() }; savePrefs(); fillPre(nm); d.say('Saved. It is also available in Batch PDF.'); };
-    d.q('#pdf_del').onclick = () => { const nm = d.q('#pdf_pre').value; if (!nm) return; if (PDF_BUILTIN[nm]) { d.say('Built-in layouts cannot be deleted.'); return; } const p = { ...(prefs.pdfPresets || {}) }; delete p[nm]; prefs.pdfPresets = p; savePrefs(); fillPre(''); };
+    d.q('#pdf_pre').onchange = e => { const p=pdfPresetAll()[e.target.value]; if(!Array.isArray(p))return; sequence=p.slice(); d.qa('input[data-k]').forEach(i => { i.checked = !i.disabled && p.includes(i.dataset.k + ':' + i.dataset.d); }); upd(); if(p.length!==curPicks().length)d.say('Missing dates or ranges. Some requested time sections are unavailable.'); };
+    d.q('#pdf_save').onclick = async () => { const nm = ((await askText('Save page layout', 'Name for this page layout:', '', 'Save', true)) || '').trim(); if (!nm) return; if(!curPicks().length){d.say('Choose a section first.');return;} if(Object.hasOwn(PDF_BUILTIN,nm)){d.say('Choose a different name from the built-in layouts.');return;} if(Object.hasOwn(prefs.pdfPresets||{},nm)){d.say('Name already in use. Choose a new name or update the existing layout.');return;} prefs.pdfPresets = { ...(prefs.pdfPresets || {}), [nm]: curPicks() }; savePrefs(); fillPre(nm); upd(); d.say('Saved. It is also available in Batch PDF.'); };
+    d.q('#pdf_update').onclick=async()=>{
+      const name=d.q('#pdf_pre').value;
+      if(!Object.hasOwn(prefs.pdfPresets||{},name)||Object.hasOwn(PDF_BUILTIN,name))return d.say('Select a custom layout to update.');
+      const picks=curPicks();
+      if(!picks.length)return d.say('Choose a section first.');
+      if(!await askConfirm('Update layout','Replace '+name+' with the current section order?','Update'))return;
+      prefs.pdfPresets[name]=picks;savePrefs();upd();d.say('Updated '+name+'.');
+    };
+    d.q('#pdf_del').onclick = async () => { const nm = d.q('#pdf_pre').value; if (!nm) return; if (PDF_BUILTIN[nm]) { d.say('Built-in layouts cannot be deleted.'); return; } if(!await askConfirm('Delete layout','Delete '+nm+' from this browser?','Delete'))return; const p = { ...(prefs.pdfPresets || {}) }; delete p[nm]; prefs.pdfPresets = p; savePrefs(); fillPre(''); upd(); };
     const upd = () => {
-      const list=curPicks();
+      const list=curPicks(),name=d.q('#pdf_pre').value;
+      const custom=Object.hasOwn(prefs.pdfPresets||{},name)&&!Object.hasOwn(PDF_BUILTIN,name);
+      d.q('#pdf_update').disabled=d.q('#pdf_del').disabled=!custom;
+      d.say('');
       d.q('#pdf_n').textContent=list.length+' sections in print order'+(list.includes('records:2')?' · Appendix includes '+new Set([base,...selected()].filter(Boolean)).size+' survey records, including the baseline.':'');
       const box=d.q('#pdf_order');
       box.innerHTML=list.map((key,i)=>{
@@ -2048,16 +2127,16 @@ if (typeof document !== 'undefined') (function () {
           e.preventDefault();
           if(moving===null)return;
           sequence.splice(+row.dataset.section,0,sequence.splice(moving,1)[0]);
-          d.q('#pdf_pre').value='';upd();
+          upd();
         };
       }
       d.qa('[data-move]').forEach(b=>b.onclick=()=>{
         const [i,n]=b.dataset.move.split(',').map(Number);
         [sequence[i],sequence[i+n]]=[sequence[i+n],sequence[i]];
-        d.q('#pdf_pre').value='';upd();
+        upd();
       });
     };
-    d.qa('input[data-k]').forEach(i => { i.onchange = ()=>{d.q('#pdf_pre').value='';upd()}; }); upd();
+    d.qa('input[data-k]').forEach(i => { i.onchange = upd; }); upd();
   }
   function savePng() {
     const svg = $('view').querySelector('svg'); if (!svg) return;

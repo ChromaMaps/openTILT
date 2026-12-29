@@ -167,7 +167,11 @@ const rectTicks = F => [0, F / 4, F / 2, 3 * F / 4, F].map(v => ({ v, l: tnum(v)
 /* ctx: {hole, base, sets, opt, col, kind:'cd'|'ap'|'res', P:{layout, colorMode, symbols, lw, company, path, refElev, elev, scales, depth}, ghosts} */
 function profilePage(ctx) {
   const { hole: h, base, sets, opt, col, kind, P } = ctx, n = sets.length, pts = holePts(h);
-  const da = depthAxis(pts, P.depth), cx = [], ix = [];
+  // Automatic limits on standard half-metre manual SI figures only.
+  // Keep explicit scales and array geometry unchanged.
+  const classicGrid=!isSaaHole(h)&&!h.atlasMode&&holeUnits(h)==='M'&&holeInterval(h)===0.5&&holeOffset(h)===0&&pts[0]===0.25;
+  const depth=P.depth || (classicGrid ? [0,Math.ceil(pts.at(-1))] : null);
+  const da = depthAxis(pts, depth), cx = [], ix = [];
   const data = sets.map(s => kind === 'ap' ? absolute(h, s, col, opt) : kind === 'res' ? null : displacement(h, s, base, col, opt));
   const res = kind === 'res' ? sets.map(s => resultant(h, s, base, opt, P.azBase)) : null;
   const L = kind === 'res' ? res.map(r => r.r) : data.map(d => d.cx), R = kind === 'res' ? res.map(r => r.az) : data.map(d => d.ix);
@@ -221,17 +225,20 @@ function profilePage(ctx) {
     else g += `<text x="${gp.x - 46}" y="${top + hgt / 2}" text-anchor="middle" font-size="10">${dl[0]}</text><text x="${gp.x - 46}" y="${top + hgt / 2 + 16}" text-anchor="middle" font-size="10">${dl[1]}</text>`;
   });
   // legend between the panels (or at the right when one panel)
-  const items = sets.map((s, i) => ({ label: (atlasTime(s)||surveyShort(s)) + (hasCorr(s) ? ' *' : ''), st: { ...sty[i] }, idx: s }));
-  const rows = legendRows(items, P.colorMode), lx = one ? (lay === 'right' ? 770 : 770) : 360, rh = Math.min(15.5, 340 / (rows.length + 2));
+  const setLabel=s=>(atlasTime(s)||surveyShort(s))+(P.report&&!one&&!atlasTime(s)?'  set '+(hole_index(h,s)+1):'');
+  const items = sets.map((s, i) => ({ label: setLabel(s) + (hasCorr(s) ? ' *' : ''), st: { ...sty[i] }, idx: s }));
+  const rows = legendRows(items, P.colorMode), lx = one ? 768 : 357, rh = Math.min(16, 340 / (rows.length + 2));
+  const legendSize=Math.min(10,rh*.92),legendWidth=one?63:139;
+  const fitLegend=t=>t.length*legendSize*.56>legendWidth?' textLength="'+legendWidth+'" lengthAdjust="spacingAndGlyphs"':'';
   if (one) g = g.replace('</clipPath>', '</clipPath>');
   const lgX = one ? 768 : lx; let ly = top + 6;
   let lg = `<text x="${lgX}" y="${ly + 4}" font-size="10">LEGEND</text>`; ly += rh;
-  if(kind!=="ap") lg += `<text x="${lgX}" y="${ly + 4}" font-size="10">Initial</text><text x="${lgX + 44}" y="${ly + 4}" font-size="10">${esc(atlasTime(base)||surveyShort(base))}</text>`; ly += rh;
+  if(kind!=="ap") lg += `<text x="${lgX}" y="${ly + 4}" font-size="10">Initial</text><text x="${lgX + 44}" y="${ly + 4}" font-size="${legendSize}"${fitLegend(setLabel(base))}>${esc(setLabel(base))}</text>`; ly += rh;
   for (const r of rows) {
     const hit = r.idx ? ` data-set="${hole_index(h, r.idx)}" style="cursor:pointer"` : '';
     lg += `<g${hit}>`;
     if (r.st.color !== 'none') { lg += `<path d="M${lgX + 12},${ly}h22" stroke="${r.st.color}" stroke-width="${Math.min(r.st.width || 1, 2)}" ${r.st.opacity ? `stroke-opacity="${r.st.opacity}"` : ''}/>`; if (r.st.marker) lg += mark(r.st.marker, lgX + 23, ly, r.st.color, 2.8); }
-    lg += `<text x="${lgX + 44}" y="${ly + 3.5}" font-size="10">${esc(r.label)}</text><rect x="${lgX}" y="${ly - rh / 2}" width="120" height="${rh}" fill="transparent"/></g>`;
+    lg += `<text x="${lgX + 44}" y="${ly + 3.5}" font-size="${legendSize}"${fitLegend(r.label)}>${esc(r.label)}</text><rect x="${lgX}" y="${ly - rh / 2}" width="120" height="${rh}" fill="transparent"/></g>`;
     ly += rh;
   }
   if (!one) g += lg; else g += `<g transform="translate(${one ? -0 : 0},0)">${lg}</g>`;
@@ -324,6 +331,59 @@ function timePage(ctx) {
   g += `<text x="${x + w / 2}" y="${top + hgt + 40}" text-anchor="middle" font-size="12">Days since ${dateLbl(origin)}${exactBase?" "+dtClock(base).label:""}</text>`;
   g += textBlock(h, { ...P, footnote: 'Baseline '+surveyShort(base)+' · '+(opt.native?'Classic comparison · Calibration off':opt.corr?'Corrections on':'Corrections off')+' · Depth correction '+(opt.cmp?'on':'off')+' · Probe sensitivity '+holeConst(h) }, top + hgt + 76);
   return pageWrap(g);
+}
+
+// Report tables use the same clocks, selected depth points and display precision as Tabulate.
+function dtReportPages(h,base,opt,T,axis,previous) {
+  const pages=[], key=['a','b','res'][axis], rate=['ra','rb','rr'][axis];
+  const direction=['Direction A','Direction B','Resultant'][axis];
+  const basis=previous?'Latest increment':'24-hour lookback';
+  const clock=atlas500(h)?arrayClockLabel(h):opt.native&&previous?'Classic clock':'Survey clock';
+  const label=(x,y,s,anchor='start',size=11,bold=false,width=0)=>{
+    const fit=width && String(s).length*size*.61>width?' textLength="'+width+'" lengthAdjust="spacingAndGlyphs"':'';
+    return '<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" font-size="'+size+'" font-weight="'+(bold?'bold':'normal')+'"'+fit+'>'+esc(String(s))+'</text>';
+  };
+  const line=y=>'<path d="M36 '+y+'H844" stroke="#333" stroke-width=".8"/>';
+  const per=27;
+  for(let j=0;j<T.zones.length;j+=3){
+    const zones=T.zones.slice(j,j+3),w=536/(2*zones.length);
+    const center=k=>308+w*(k+.5),right=k=>308+w*(k+1)-5;
+    for(let start=0;start<T.S.length;start+=per){
+      const end=Math.min(start+per,T.S.length);
+      let g='<g font-family="monospace">'+label(36,40,'INCLINOMETER TIME PLOT COORDINATES','start',15,true)+label(844,40,direction,'end',14,true);
+      g+=label(36,62,holeName(h)+'  /  '+holeSite(h),'start',11,true,600)+label(844,62,'Rows '+(start+1)+'-'+end+' of '+T.S.length,'end');
+      g+=label(36,81,'Baseline '+surveyLabel(base)+'   |   '+basis+'   |   '+clock,'start',10,false,800)+line(93);
+      g+=label(40,131,'Date')+label(122,131,'Start')+label(301,131,'Days','end');
+      for(let group=0;group<2;group++){
+        g+=label(442+group*268,110,group?'Rate (mm/day)':'Displacement (mm)','middle',11,true);
+        zones.forEach((z,k)=>{g+=label(center(k+group*zones.length),131,z.label,'middle',10,false,w-5)});
+      }
+      g+=line(140);
+      for(let i=start;i<end;i++){
+        const y=155+(i-start)*17,s=T.S[i];
+        g+='<g data-dt-row="'+i+'">';
+        if((i-start)%2)g+='<rect x="36" y="'+(y-12)+'" width="808" height="17" fill="#f2f3f4"/>';
+        g+=label(40,y,isoDay(surveyWhen(s)))+label(122,y,dtClock(s).label,'start',10,false,92)+label(301,y,T.days[i].toFixed(isSaaHole(h)?6:2),'end',10,false,80);
+        for(let group=0;group<2;group++)zones.forEach((z,k)=>{
+          const value=group?dtDaily(z,rate,i):dtMillimetres(h,z,key,i);
+          g+=label(right(k+group*zones.length),y,value,'end',11,false,w-8);
+        });
+        g+='</g>';
+      }
+      g+=line(612)+label(36,630,'Blank rates indicate no prior reading or an undefined interval. Depths are plotted zone limits.','start',10);
+      g+=label(36,648,'Sensitivity '+holeConst(h)+'   |   Corrections '+(opt.native?'Classic':opt.corr?'on':'off')+'   |   Depth adjustment '+(opt.cmp?'on':'off')+'   |   Rotation '+(opt.delta||0)+' deg   |   Spiral '+(opt.spiral?'on':'off'),'start',10,false,795);
+      pages.push(pageWrap(g+'</g>'));
+    }
+  }
+  return pages;
+}
+function summaryPages(rows) {
+  const pages=[];
+  for(let i=0;i<rows.length;i+=30){
+    pages.push(tablePage('Monitoring summary   /   Logs '+(i+1)+'-'+Math.min(i+30,rows.length)+' of '+rows.length,
+      SUM_HEAD,rows.slice(i,i+30),'Screening values only. Review the processing settings for each log.'));
+  }
+  return pages;
 }
 
 /* a plain table page (summary of several logs) */
