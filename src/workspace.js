@@ -1356,8 +1356,10 @@ if (typeof document !== 'undefined') (function () {
   }
   function download(name, bytesOrText, type) {
     const blob = new Blob([bytesOrText], { type }), a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a);
+    try { a.click(); }
+    finally { setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
   }
   /* ---------- displacement vs time table (A and B together) ---------- */
   function tabulateDialog(mode='profile') {
@@ -1787,11 +1789,7 @@ if (typeof document !== 'undefined') (function () {
         if(action==='preview')reportPreview(pages);
         if(action==='download'){
           const imgs=await jpegPages(pages,d);
-          const a=document.createElement('a');
-          a.href=URL.createObjectURL(makePdf(imgs));
-          a.download='openTILT_batch_report.pdf';
-          a.click();
-          setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+          download('openTILT_batch_report.pdf',makePdf(imgs),'application/pdf');
           d.say('Saved '+pages.length+' pages. '+missing+' sections omitted.');
         }
       }catch(e){d.say(e.message)}
@@ -1857,7 +1855,7 @@ if (typeof document !== 'undefined') (function () {
         <div style="margin-top:8px"><button class="sm" id="sw_reset">Reset all wording to automatic</button></div></details>
       <label class="hint">Field notes for this sheet (kept for this hole)</label><textarea id="sh_note" rows="3" style="width:100%;box-sizing:border-box" placeholder="e.g. Casing capped, water at 4.2 m, probe DEMO">${esc(ex.sheetNote || '')}</textarea>
       <div id="sh_pv" style="margin-top:8px;border:1px solid var(--line);background:#fff"></div>`,
-      [{ label: 'Close' }, { label: 'Download PDF', primary: true, onclick: async d => { try { const sv = cur(); if (!sv) { d.say('Nothing to draw yet.'); return false; } const im = await svgToJpeg(sv, 3), a = document.createElement('a'); a.href = URL.createObjectURL(makePdf([im])); a.download = `${holeName(hole)}_monitoring_sheet.pdf`; a.click(); d.say('Saved.'); } catch (e) { d.say(e.message); } return false; } }], { wide: true });
+      [{ label: 'Close' }, { label: 'Download PDF', primary: true, onclick: async d => { try { const sv = cur(); if (!sv) { d.say('Nothing to draw yet.'); return false; } const im = await svgToJpeg(sv, 3); download(`${holeName(hole)}_monitoring_sheet.pdf`,makePdf([im]),'application/pdf'); d.say('Saved.'); } catch (e) { d.say(e.message); } return false; } }], { wide: true });
     const T = () => (prefs.sheetTpl = prefs.sheetTpl || {});
     const OVK = [['title', '#sw_title'], ['sub', '#sw_sub'], ['info', '#sw_info'], ['summary', '#sw_sum']], TPK = [['sheetTitle', '#sw_sheet'], ['kfHead', '#sw_kf'], ['smHead', '#sw_sm'], ['fnHead', '#sw_fn'], ['foot', '#sw_foot']];
     const loadW = () => { const ov = ex.sheetOv || {}, t = prefs.sheetTpl || {}, AU = sheetAuto() || {}; for (const [k, id] of OVK) d.q(id).value = ov[k] !== undefined ? ov[k] : (AU[k] || ''); for (const [k, id] of TPK) d.q(id).value = t[k] !== undefined ? t[k] : SHEET_DEF[k]; const off = new Set(t.rowsOff || []); d.qa('[data-sr]').forEach(c => { c.checked = !off.has(c.dataset.sr); }); };
@@ -1875,7 +1873,7 @@ if (typeof document !== 'undefined') (function () {
     catch (e) { try { activate(orig); } catch (x) {} throw e; }
     if (!pages.length) { d && d.say('No hole here has enough data for a sheet.'); return; }
     const imgs = await jpegPages(pages, d);
-    const a = document.createElement('a'); a.href = URL.createObjectURL(makePdf(imgs)); a.download = pages.length === 1 ? `${holeName(logs[idx[0]].hole)}_monitoring_sheet.pdf` : 'openTILT_monitoring_sheets.pdf'; a.click(); d && d.say(`Saved ${pages.length}-page PDF (${idx.length - pages.length ? idx.length - pages.length + ' skipped for lack of data' : 'one page per hole'}).`);
+    download(pages.length === 1 ? `${holeName(logs[idx[0]].hole)}_monitoring_sheet.pdf` : 'openTILT_monitoring_sheets.pdf',makePdf(imgs),'application/pdf'); d && d.say(`Saved ${pages.length}-page PDF (${idx.length - pages.length ? idx.length - pages.length + ' skipped for lack of data' : 'one page per hole'}).`);
   }
   /* ---------- multi-page PDF export ---------- */
   // The appendix is opt-in. Use source fields verbatim, including blank slots.
@@ -2090,7 +2088,7 @@ if (typeof document !== 'undefined') (function () {
     const d = dialog('Export plots to PDF', body, [{ label: 'Close' },
       { label:'Preview', onclick:()=>{const pages=build();if(pages.length)reportPreview(pages);return false} },
       { label: 'Print / vector PDF…', onclick: d => { const pg=build(); if(!pg.length)return false; const w = window.open('', '_blank'); if (!w) { d.say('The pop-up was blocked. Allow pop-ups for this page, or use Download PDF.'); return false; } w.document.write(`<!doctype html><title>${esc(holeName(hole))}</title><style>@page{size:letter landscape;margin:0}body{margin:0}.p{width:11in;height:8.5in;break-inside:avoid}.p+.p{break-before:page}.p svg{width:100%;height:100%;display:block}</style>${pg.map(s => `<div class="p">${s}</div>`).join('')}`); w.document.close(); setTimeout(() => w.print(), 400); return false; } },
-      { label: 'Download PDF', primary: true, onclick: async d => { const pg=build(); if(!pg.length)return false; d.say(`Building ${pg.length} page(s)…`); try { const imgs = await jpegPages(pg, d); const blob = makePdf(imgs), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${holeName(hole)}_plots.pdf`; a.click(); d.say(`Saved ${pg.length}-page PDF.`); } catch (e) { d.say(e.message); } return false; } }]);
+      { label: 'Download PDF', primary: true, onclick: async d => { const pg=build(); if(!pg.length)return false; d.say(`Building ${pg.length} page(s)…`); try { const imgs = await jpegPages(pg, d); download(`${holeName(hole)}_plots.pdf`,makePdf(imgs),'application/pdf'); d.say(`Saved ${pg.length}-page PDF.`); } catch (e) { d.say(e.message); } return false; } }]);
 
     const fillPre = sel => { const all = pdfPresetAll(); d.q('#pdf_pre').innerHTML = '<option value="">(choose a saved layout)</option>' + Object.keys(all).map(k => `<option ${k === sel ? 'selected' : ''}>${esc(k)}</option>`).join(''); };
     fillPre('');
@@ -2141,7 +2139,7 @@ if (typeof document !== 'undefined') (function () {
   function savePng() {
     const svg = $('view').querySelector('svg'); if (!svg) return;
     const w = +svg.getAttribute('width'), h = +svg.getAttribute('height'), img = new Image();
-    img.onload = () => { const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.scale(2, 2); x.drawImage(img, 0, 0); c.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${holeName(hole)}_${ptype}${ptype === 'res' ? '' : 'AB'[dir]}.png`; a.click(); }); };
+    img.onload = () => { const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.scale(2, 2); x.drawImage(img, 0, 0); c.toBlob(b => { if(b)download(`${holeName(hole)}_${ptype}${ptype === 'res' ? '' : 'AB'[dir]}.png`,b,'image/png'); }); };
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
   }
   const reportDialog = (title, text, fname) => dialog(title, `<pre class="rep">${esc(text)}</pre>`, [{ label: 'Close' }, { label: 'Download .txt', primary: true, onclick: () => { download(fname, text, 'text/plain'); return false; } }]);

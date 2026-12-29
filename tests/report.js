@@ -1,12 +1,22 @@
-// Optional offline browser test. Requires Playwright and Edge. Synthetic data only.
+// Optional offline browser test. Requires Playwright and Edge (or set REPORT_BROWSER=chrome). Synthetic data only.
 const {chromium}=require('playwright'),path=require('node:path'),fs=require('node:fs')
 const {pathToFileURL}=require('node:url'),assert=require('node:assert/strict'),c=require('../src/core')
 const output=process.env.REPORT_TEST_DIR
 async function test(){
-  const browser=await chromium.launch({channel:'msedge',headless:true})
+  const browser=await chromium.launch({channel:process.env.REPORT_BROWSER||'msedge',headless:true})
   try{
     const ctx=await browser.newContext({offline:true})
-    await ctx.addInitScript(()=>{window.print=()=>{}})
+    await ctx.addInitScript(()=>{
+      window.print=()=>{}
+      const create=URL.createObjectURL.bind(URL),release=URL.revokeObjectURL.bind(URL)
+      window.pdfURLs=new Set();window.pdfCreated=0
+      URL.createObjectURL=blob=>{
+        const id=create(blob)
+        if(blob.type==='application/pdf'){window.pdfURLs.add(id);window.pdfCreated++}
+        return id
+      }
+      URL.revokeObjectURL=id=>{window.pdfURLs.delete(id);release(id)}
+    })
     const p=await ctx.newPage(),errors=[]
     p.setDefaultTimeout(4500)
     p.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
@@ -66,7 +76,9 @@ async function test(){
     const dl=p.waitForEvent('download')
     await button('Download PDF').click()
     const pdf=fs.readFileSync(await (await dl).path())
+    assert.equal(await p.evaluate(()=>window.pdfCreated),1)
     assert.equal(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g).length,pages)
+    await p.waitForFunction(()=>window.pdfURLs.size===0)
     if(output)fs.writeFileSync(path.join(output,'classic37.pdf'),pdf)
     await button('Close').last().click()
     const copy=p.waitForEvent('download')
@@ -126,6 +138,16 @@ async function test(){
     await pack.locator('svg').first().waitFor()
     assert.equal(await pack.locator('svg').count(),11)
     const figs=pack.locator('svg')
+    // Page-level check for labels cut off by the print viewport.
+    const clipped=await figs.evaluateAll(sheets=>sheets.flatMap((sheet,i)=>{
+      const page=sheet.getBoundingClientRect()
+      return Array.from(sheet.querySelectorAll('text')).filter(node=>{
+        const box=node.getBoundingClientRect()
+        return box.width>0 && (box.left<page.left-1 || box.right>page.right+1 ||
+          box.top<page.top-1 || box.bottom>page.bottom+1)
+      }).map(node=>[i+1,node.textContent])
+    }))
+    assert.deepEqual(clipped,[])
     assert(await figs.first().getByText('11',{exact:true}).count()>=2)
     for(const [j,label] of ['Direction A','Direction B','Resultant'].entries()){
       const sheet=figs.nth(6+j)
@@ -170,6 +192,8 @@ async function test(){
     await button('Download PDF').click()
     const data=fs.readFileSync(await (await batch).path())
     assert.equal(data.toString('latin1').match(/\/Type\s*\/Page\b/g).length,6)
+    await p.waitForFunction(()=>window.pdfURLs.size===0)
+    assert.equal(await p.evaluate(()=>window.pdfCreated),2)
     if(output)fs.writeFileSync(path.join(output,'batch.pdf'),data)
     assert.deepEqual(errors,[])
     console.log('Passed offline report, ordering, combined tables, saved layouts, batch pagination and GTL checks.')
