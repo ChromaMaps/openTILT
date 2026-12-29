@@ -1048,7 +1048,11 @@ function displacement(h, cur, base, col, opt) {
 }
 function absolute(h, s, col, opt) {      // AP: shape of the casing itself
   // Classic Absolute Position uses zero shift and rotation but skips Cal_A/B and CMP.
-  const k = holeK(h), d = diffs(h, s, {...(opt || newOpt()),cmp:false,absoluteProfile:true})[col], inc = d.map(v => v * k), cum = cumFromBottom(inc, opt?.native);
+  const k = holeK(h), d = diffs(h, s, {...(opt || newOpt()),cmp:false,absoluteProfile:true})[col], inc = d.map(v => v * k);
+  // Classic manual SI stores the metric scale and running total in Single.
+  // Keep the original incremental values and other profiles at source precision.
+  const singleScale = opt?.native && !isSaaHole(h) && !h.atlasMode && k===0.01;
+  const cum = cumFromBottom(singleScale ? d.map(v=>v*Math.fround(k)) : inc, opt?.native);
   return { inc, cum, ix: inc.concat([0]), cx: cum.concat([0]) };
 }
 function resultant(h, cur, base, opt, az0) {
@@ -1057,18 +1061,36 @@ function resultant(h, cur, base, opt, az0) {
   return { r, az, A, B };
 }
 /* DT: movement of the shallower end of [lo,hi] relative to the deeper one, taken from the nearest plotted points */
+// Native manual SI tables resolve halfway depths to the even zero-based point.
+// Limit this to the verified grid. Array geometry and single-depth picks are independent.
+function dtIndex(h,pts,x) {
+  const i=nearestIdx(pts,x);
+  if (i%2 && i+1<pts.length && !isSaaHole(h) && !h.atlasMode &&
+      holeInterval(h)===0.5 && pts[0]===0.25 && holeOffset(h)===0 &&
+      x===(pts[i]+pts[i+1])/2) return i+1;
+  return i;
+}
+function dtBounds(h,r,pts=holePts(h)) {
+  return r.map(x=>pts[dtIndex(h,pts,x)]);
+}
 function ambiguousDepths(h,ranges) {
-  const pts=holePts(h), ties=[];
+  const pts=holePts(h), ties=[], collapsed=[];
   for(const x of new Set(ranges.flat())){
     const index=nearestIdx(pts,x);
     if(index+1<pts.length && Math.abs(x-(pts[index]+pts[index+1])/2)<5e-13)
-      ties.push(x+' m between '+pts[index]+' and '+pts[index+1]+' m');
+      ties.push(x+' m uses '+pts[dtIndex(h,pts,x)]+' m');
   }
-  return ties.length ? 'DT depth halfway between readings: '+ties.join(', ')+'. openTILT uses the shallower point. Choose an exact plotted depth for gTILT comparison.' : '';
+  for (const r of ranges) {
+    const [a,b]=dtBounds(h,r,pts);
+    if(a===b) collapsed.push(r.join('/'));
+  }
+  return [ties.length ? 'DT depth halfway between readings: '+ties.join(', ')+'.' : '',
+    collapsed.length ? 'Both ends use the same point for '+collapsed.join(', ')+
+      ' m. Zero change is automatic here. Choose distinct plotted depths.' : ''].filter(Boolean).join(' ');
 }
-function dtValue(h, cx, lo, hi) { const p = holePts(h); return cx[nearestIdx(p, lo)] - cx[nearestIdx(p, hi)]; }
+function dtValue(h, cx, lo, hi) { const p = holePts(h); return cx[dtIndex(h,p,lo)] - cx[dtIndex(h,p,hi)]; }
 function rangeSeries(h, surveys, base, col, lo, hi, opt) { return surveys.map(s => dtValue(h, displacement(h, s, base, col, opt).cx, lo, hi)); }
-function rangeThickness(h, lo, hi) { const p = holePts(h); return Math.abs(p[nearestIdx(p, hi)] - p[nearestIdx(p, lo)]); }
+function rangeThickness(h, lo, hi) { const p = holePts(h); return Math.abs(p[dtIndex(h,p,hi)] - p[dtIndex(h,p,lo)]); }
 // GTILT Plus 3.57, release notes pp. 4-5. Centre time at the 24 h reference
 // to avoid regression on epoch milliseconds. Never include the current reading.
 function classicLookback(h,opt) {
@@ -1171,7 +1193,7 @@ function resultsCsv(h, surveys, base, opt) {
   return out.join('\n') + '\n';
 }
 function timeCsv(h, surveys, base, ranges, opt) {
-  const out = [`hole,${holeName(h)}`, `baseline,${surveyLabel(base)}`, 'survey,' + ranges.map(r => `A ${r[0]}/${r[1]} m,B ${r[0]}/${r[1]} m`).join(',')];
+  const out = [`hole,${holeName(h)}`, `baseline,${surveyLabel(base)}`, 'survey,' + ranges.map(r => `A ${dtBounds(h,r).join("/")} m,B ${dtBounds(h,r).join("/")} m`).join(',')];
   for (const s of surveys) { const A = displacement(h, s, base, 0, opt).cx, B = displacement(h, s, base, 1, opt).cx; out.push(surveyLabel(s).replace(/,/g, '') + ',' + ranges.map(r => dtValue(h, A, r[0], r[1]).toFixed(2) + ',' + dtValue(h, B, r[0], r[1]).toFixed(2)).join(',')); }
   return out.join('\n') + '\n';
 }
@@ -1190,7 +1212,7 @@ const compass = az => isNaN(az) ? '' : ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE
 /* level: {top:true} movement of the top of the hole, {lo,hi} movement of the shallower end relative to the deeper end (a shear zone), {depth} a single depth */
 function levelValue(h, cx, level) {
   const p = holePts(h);
-  if (level.lo !== undefined) return cx[nearestIdx(p, level.lo)] - cx[nearestIdx(p, level.hi)];
+  if (level.lo !== undefined) return dtValue(h,cx,level.lo,level.hi);
   if (level.depth !== undefined) return cx[nearestIdx(p, level.depth)];
   return cx[0];
 }
@@ -1211,7 +1233,7 @@ function movementCsv(h, rows, level, fromSet) {
   for (const r of rows) out.push([surveyLabel(r.set).replace(/,/g, ''), f(r.days, 2), f(r.a, 2), f(r.b, 2), f(r.res, 2), f(r.az, 1), compass(r.az), f(r.dres, 2), f(r.daz, 1), f(r.rate, 1), f(r.avg, 1), f(r.path, 2)].join(','));
   return out.join('\n') + '\n';
 }
-if (typeof module !== 'undefined') module.exports = Object.assign(module.exports || {}, { azimuthOf, compass, levelValue, movementTable, levelName, movementCsv, newOpt, holePts, holeDepths, initialSurvey, plotClock, nearestIdx, effRows, diffs, displacement, absolute, resultant, ambiguousDepths, dtValue, rangeSeries, rangeThickness, lookbackRate, checksum, median, stats, checkReview, medianChanges, stableIdx, unitC, niceFull, depthAxis, niceTicks, niceRange, resultsCsv, timeCsv, corrReport, holeDepths });
+if (typeof module !== 'undefined') module.exports = Object.assign(module.exports || {}, { azimuthOf, compass, levelValue, movementTable, levelName, movementCsv, newOpt, holePts, holeDepths, initialSurvey, plotClock, nearestIdx, effRows, diffs, displacement, absolute, resultant, dtIndex, dtBounds, ambiguousDepths, dtValue, rangeSeries, rangeThickness, lookbackRate, checksum, median, stats, checkReview, medianChanges, stableIdx, unitC, niceFull, depthAxis, niceTicks, niceRange, resultsCsv, timeCsv, corrReport, holeDepths });
 
 /* ===================== MONITORING ANALYSIS (summary, zones, rates, QA/QC) =====================
    Everything here reports numbers and flags for a person to judge; nothing is declared "unstable" or "critical". */
@@ -1505,6 +1527,27 @@ function dtMillimetres(h,zone,key,i) {
   const [digits,exp]=magnitude.toExponential(6).split('e');
   return (Math.round(Number(digits+'e'+(Number(exp)+3)))/1000).toFixed(3);
 }
+// Display estimate for the Classic 24 h signed columns only. Sum the zone
+// from top to bottom in Single on the integral GT500 grid. Never substitute
+// these numbers into the stored series, resultant, alarms or source comparisons.
+function classicZoneSum(cx,lo,hi) {
+  let sum=0;
+  for(let i=Math.min(lo,hi);i<Math.max(lo,hi);i++) {
+    const count=(cx[i]-cx[i+1])*100;
+    if(!Number.isFinite(count) || Math.abs(count-Math.round(count))>1e-8)return NaN;
+    sum=Math.fround(sum+Math.round(count)*Math.fround(0.01));
+  }
+  return lo>hi?-sum:sum;
+}
+function dtDaily(z,key,i) {
+  const value=z[key][i];
+  if(!Number.isFinite(value))return '';
+  const display=z.displayRates?.[key]?.[i];
+  // Only allow a final-digit rounding difference. Preserve zero and sign.
+  if(Number.isFinite(display) && Math.sign(display)===Math.sign(value) &&
+      Math.abs(display-value)<0.00005)return display.toFixed(4);
+  return value.toFixed(4);
+}
 function dtTable(h, base, opt, sets, ranges, rateHours) {
   const S = dtSeries(sets);
   const stamp=plotClock(h,opt,rateHours===.001), native=classicLookback(h,opt);
@@ -1512,7 +1555,16 @@ function dtTable(h, base, opt, sets, ranges, rateHours) {
   const cx = [0, 1].map(c => S.map(s => displacement(h, s, base, c, opt).cx));
   const zones = ranges.map(r => {
     const a = cx[0].map(c => dtValue(h, c, r[0], r[1])), b = cx[1].map(c => dtValue(h, c, r[0], r[1])), res = a.map((v, i) => Math.hypot(v, b[i])), hr = rateHours || 0.001;
-    return { r, label: `${r[0]}/${r[1]} m`, a, b, res, ra: lookbackRate(t, a, hr, native), rb: lookbackRate(t, b, hr, native), rr: lookbackRate(t, res, hr, native) };
+    const zone = { r, label: dtBounds(h,r).join("/")+" m", a, b, res, ra: lookbackRate(t, a, hr, native), rb: lookbackRate(t, b, hr, native), rr: lookbackRate(t, res, hr, native) };
+    if(native && atlas500(h) && hr===24 && holeK(h)===0.01) {
+      const pts=holePts(h), [lo,hi]=r.map(x=>dtIndex(h,pts,x));
+      zone.displayRates={};
+      for(const [axis,key] of ['ra','rb'].entries()) {
+        const sums=cx[axis].map(c=>classicZoneSum(c,lo,hi));
+        zone.displayRates[key]=lookbackRate(t,sums,hr,true);
+      }
+    }
+    return zone;
   });
   return { S, t, days: t.map(x => (x - t0) / 864e5), zones };
 }
@@ -1688,7 +1740,7 @@ function compareReference(h, base, opt, b) {
   const pts = holePts(h);
   const valid = refs.filter(x => x.range && x.range.every(Number.isFinite) &&
     x.range[0] < x.range[1] && x.range[0] >= pts[0]-0.051 && x.range[1] <= pts[pts.length-1]+0.051 &&
-    nearestIdx(pts,x.range[0]) !== nearestIdx(pts,x.range[1]));
+    dtIndex(h,pts,x.range[0]) !== dtIndex(h,pts,x.range[1]));
   const daily = /24\s*-?\s*hour/i.test(b.basis);
   const hours = daily ? 24 : hr ? Number(hr[1])*24 : .001;
   const table = dtTable(h,base,{...opt,sourceClock:true},h.surveys,valid.map(x => x.range),hours);
@@ -1720,6 +1772,6 @@ function compareReference(h, base, opt, b) {
   return result;
 }
 if (typeof module !== 'undefined') Object.assign(module.exports,{referenceZones,compareReference});
-if (typeof module !== 'undefined') module.exports = Object.assign(module.exports || {}, { zoneHistory, alarmIdx, biasTable, parseGtiltOut, compareOut, isoDay, dtTable, dtMillimetres, datedSorted, levelSeries, rateWindows, regressionRate, acceleration, changePoints, detectZones, errorChecks, qaRef, qaSurvey, dataGaps, summarize, interpret, sumRow, SUM_HEAD, summaryCsv, linFit, siteRow, rateText });
+if (typeof module !== 'undefined') module.exports = Object.assign(module.exports || {}, { zoneHistory, alarmIdx, biasTable, parseGtiltOut, compareOut, isoDay, dtTable, classicZoneSum, dtDaily, dtMillimetres, datedSorted, levelSeries, rateWindows, regressionRate, acceleration, changePoints, detectZones, errorChecks, qaRef, qaSurvey, dataGaps, summarize, interpret, sumRow, SUM_HEAD, summaryCsv, linFit, siteRow, rateText });
 
 

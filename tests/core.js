@@ -465,5 +465,42 @@ console.log('Passed survey clock normalization, duplicate review and Classic dis
   const mid=(pts[0]+pts[1])/2
   assert.match(core.ambiguousDepths(demo,[[mid,pts[2]]]),/halfway/)
   assert.equal(core.ambiguousDepths(demo,[[pts[0],pts[1]]]),'')
-  assert.equal(core.ambiguousDepths(demo,[[mid+.001,pts[1]]]),'')
+  assert.match(core.ambiguousDepths(demo,[[mid+.001,pts[1]]]),/same point/)
+  assert.equal(core.ambiguousDepths(demo,[[mid+.001,pts[2]]]),'')
 }
+
+{
+  const si=core.readGtl(text)
+  si.header[2]='Manual SI'
+  si.header[7]='4'
+  const points=core.holePts(si)
+  assert.deepEqual(points,[.25,.75,1.25,1.75,2.25])
+  assert.deepEqual(core.dtBounds(si,[.5,1,1.5,2]),[.25,1.25,1.25,2.25])
+  assert.deepEqual(core.dtBounds(si,[.99,1.01]),[.75,1.25])
+  assert.equal(core.dtValue(si,[8,6,3,2,0],1,2),3)
+  assert.equal(core.levelValue(si,[8,6,3,2,0],{lo:1,hi:2}),3)
+  assert.equal(core.rangeThickness(si,1,1.5),0)
+  assert.equal(core.nearestIdx(points,1),1)
+  assert.deepEqual(core.dtBounds({...si,nativeAtlas500:true},[.25,.75]),[0,.5])
+  assert.deepEqual(core.dtBounds({...si,firstDepth:1},[1,1.5]),[.75,1.25])
+
+  const sum=core.classicZoneSum([.13,.1,0],0,2)
+  assert.equal(sum,Math.fround(Math.fround(3*Math.fround(.01))+10*Math.fround(.01)))
+  assert.equal(core.classicZoneSum([.13,.1,0],2,0),-sum)
+  assert.ok(Number.isNaN(core.classicZoneSum([.123,0],0,1)))
+  const zone={ra:[NaN,.00124999],rb:[NaN,-.00124999],displayRates:{ra:[NaN,.00125001],rb:[NaN,-.00125001]}}
+  assert.equal(core.dtDaily(zone,'ra',0),'')
+  assert.equal(core.dtDaily(zone,'ra',1),'0.0013')
+  assert.equal(core.dtDaily(zone,'rb',1),'-0.0013')
+  assert.equal(core.dtDaily({ra:zone.ra},'ra',1),'0.0012')
+  assert.equal(zone.ra[1],.00124999)
+  assert.equal(core.dtDaily({...zone,ra:[0,0]},'ra',1),'0.0000')
+  assert.equal(core.dtDaily({...zone,ra:[0,1]},'ra',1),'1.0000')
+  const arr={...si,nativeAtlas500:true,dtPrecision:'classic'}
+  arr.header[7]='2'
+  const build=(opt,hr)=>core.dtTable(arr,arr.surveys[0],opt,arr.surveys,[[0,1]],hr).zones[0]
+  assert.ok(build({},24).displayRates)
+  assert.equal(build({sourceClock:true},24).displayRates,undefined)
+  assert.equal(build({},.001).displayRates,undefined)
+}
+console.log('Passed SI midpoint, collapsed range and signed rate formatting checks.')

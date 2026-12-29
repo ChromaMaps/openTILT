@@ -211,7 +211,7 @@ function profilePage(ctx) {
     }
     const rs = ctx.ranges || [];
     for (const r of rs) {
-      const y1 = fp.sy(pts[nearestIdx(pts, r[0])]), y2 = fp.sy(pts[nearestIdx(pts, r[1])]);
+      const y1 = fp.sy(pts[dtIndex(h,pts,r[0])]), y2 = fp.sy(pts[dtIndex(h,pts,r[1])]);
       g += bracket(gp.x + gp.w, y1, y2, left ? RED : '#444', 1);
     }
     g += `<text x="${gp.x + gp.w / 2}" y="${top + hgt + 33}" text-anchor="middle" font-size="12">${esc(paired ? names[paired==='id'?1:0] : left ? names[0] : names[1])}</text>`;
@@ -280,7 +280,7 @@ function timePage(ctx) {
     if(otherAxis) v=v.map((a,i)=>Math.hypot(a,dtValue(h,otherAxis[i],r[0],r[1])));
     if (kind === 'sst') { const th = rangeThickness(h, r[0], r[1]) * 1000; v = v.map(a => th > 0 ? a / th * 100 : NaN); }
     if (kind === 'rate') { v = lookbackRate(times, v, P.rateDays === 'prev' ? 0.001 : (+P.rateDays || 1) * 24, classicLookback(h,opt)); if (P.rateUnit === 'yr') v = v.map(a => a * 365.25); }
-    return { r, v, color: pal[j % 3], marker: marks[j % 3], dash: mono ? patterns[j % 3] : null };
+    return { r:dtBounds(h,r), v, color: pal[j % 3], marker: marks[j % 3], dash: mono ? patterns[j % 3] : null };
   });
   const allv = series.flatMap(s => s.v.filter(isFinite));
   const AL = ((P.alarms && P.alarms[kind]) || []).filter(a => a.level > 0).map(a => ({ ...a, lv: kind === 'rate' && P.rateUnit === 'yr' ? a.level * 365.25 : a.level })), dmax = allv.length ? Math.max(...allv.map(Math.abs)) : 0;
