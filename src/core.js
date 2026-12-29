@@ -10,14 +10,24 @@ function textToBytes(s) { const u = new Uint8Array(s.length); for (let i = 0; i 
 
 /* survey time: subheader line 2 (start time). Older GTILT/DM2PC sets leave it blank and put the time in line 3 (finish time).
    Text that is not a plain hhmm number (e.g. "9:9:") counts as no time. */
-function surveyTime(s) { const a = (s.head[1] || '').trim(), b = (s.head[2] || '').trim(); return /^\d{1,4}$/.test(a) ? a : (!a && /^\d{3,4}$/.test(b) ? b : ''); }
+function startMinute(value) {
+  const raw=String(value??'').trim(), colon=/^(\d{1,2}):(\d{1,2}):?$/.exec(raw);
+  const n=colon ? +colon[1]*100 + +colon[2] : /^\d{1,4}$/.test(raw) ? +raw : NaN;
+  return n<2400 && n%100<60 ? String(n).padStart(4,'0') : '';
+}
+function surveyTime(s) { return startMinute(s.head[1]); }
+function fieldStamp(input) {
+  const parts=String(input).trim().split(/\s+/), date=parts[0], time=startMinute(parts[1]);
+  if(parts.length!==2 || !time || !surveyWhen({head:[date,time]}))return null;
+  return [date,time];
+}
 function surveyWhen(s) {
   const d = (s.head[0] || '').trim();
   if (!/^\d{8}$/.test(d)) return null;
   const m = +d.slice(0, 2), day = +d.slice(2, 4), y = +d.slice(4);
   const dt = new Date(y, m - 1, day);
   if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== day) return null;
-  const t = parseInt(surveyTime(s) || '0', 10);
+  const t = parseInt(surveyTime(s) || '1200', 10);
   if (!isNaN(t) && t % 100 < 60 && t < 2400) {
     const hh = Math.floor(t / 100), mm = t % 100;
     dt.setHours(hh, mm, Number(atlasTime(s).slice(-2)));
@@ -30,7 +40,7 @@ function surveyWhen(s) {
 }
 const pad2 = n => String(n).padStart(2, '0');
 function surveyShort(s) { const w = surveyWhen(s); return w ? `${w.getDate()} ${MONTHS[w.getMonth()]} ${w.getFullYear()}` : `invalid date '${s.head[0].trim()}'`; }
-function surveyLabel(s) { const w = surveyWhen(s); if (!w) return `[invalid date '${s.head[0].trim()}'] ${s.head[1].trim()}`; const t = parseInt(surveyTime(s) || '0', 10) || 0; return `${surveyShort(s)}  ${pad2(Math.floor(t / 100))}:${pad2(t % 100)}${atlasTime(s).slice(16)}`; }
+function surveyLabel(s) { const w = surveyWhen(s); if (!w) return `[invalid date '${s.head[0].trim()}'] ${s.head[1].trim()}`; return surveyShort(s)+"  "+dtClock(s).label; }
 function surveySerial(s) { return s.head.length > 5 ? s.head[5].trim() : ''; }
 
 const holeName = h => h.header[0].trim();
@@ -90,6 +100,17 @@ function readGtl(text) {
   }
   if (declared !== h.surveys.length) h.warnings.push(`Header says ${declared} surveys but ${h.surveys.length} were found.`);
   const bad = h.surveys.filter(s => !surveyWhen(s));
+  const times=new Set();
+  let unknown=0, repeated=0;
+  for(const survey of h.surveys) {
+    if(!surveyWhen(survey))continue;
+    if(!surveyTime(survey)){unknown++;continue;}
+    const stamp=dtStamp(survey);
+    if(times.has(stamp))repeated++;
+    times.add(stamp);
+  }
+  if(unknown)h.warnings.push(unknown+' survey(s) with missing or invalid start times. Noon is assumed for DT. Verify before using rates.');
+  if(repeated)h.warnings.push(repeated+' repeated survey start(s) retained. Review timestamps before comparing rates.');
   for (const s of bad.slice(0, 5)) h.warnings.push(`A survey has the date field '${s.head[0].trim()}' (time ${s.head[1].trim()}), which is not a valid MMDDYYYY date. Use the "Fix date" button next to it in the list.`);
   if (bad.length > 5) h.warnings.push(`...and ${bad.length - 5} more surveys with invalid dates.`);
   if (holeUnits(h) !== 'M') h.warnings.push(`Units are "${holeUnits(h)}". Only metric files have been verified.`);
@@ -244,8 +265,8 @@ function readRpp(text) {
   if (!a || !b || ![a,b].every(v => Number(v) === 12500))
     warnings.push('Check RPP sensitivity A ' + (a || 'missing') + ', B ' + (b || 'missing') + '. No automatic calibration correction. Review Probe sensitivity.');
   let date = '', time = '';
-  const m = /(\d+):(\d+):\d+\s+(\d+)\s+(\w+)\s+(\d{4})/.exec(meta['TIME'] || '');
-  if (m) { const mi = MONTHS.findIndex(x => x.toLowerCase() === m[4].slice(0, 3).toLowerCase()); if (mi >= 0) { date = pad2(mi + 1) + pad2(+m[3]) + m[5]; time = pad2(+m[1]) + pad2(+m[2]); } }
+  const m = /^(\d{1,2}):(\d{1,2}):[0-5]\d\s+(\d+)\s+(\w+)\s+(\d{4})/.exec(meta['TIME'] || '');
+  if (m) { const mi = MONTHS.findIndex(x => x.toLowerCase() === m[4].slice(0, 3).toLowerCase()); if (mi >= 0) { date = pad2(mi + 1) + pad2(+m[3]) + m[5]; time = startMinute(m[1]+":"+m[2]); } }
   return { data, raw, kind: 'rpp', instrumentConstant: Number(meta['INSTR CONST']) || null, sensitivity, date, time, serial: (meta['PROBE SER #'] || '').trim(), holeId: (meta['HOLE #'] || '').trim(), site: (meta['PROJECT'] || '').trim(), warnings };
 }
 function readRstCsv(text) {
@@ -266,7 +287,7 @@ function readRstCsv(text) {
     }
     if (p[0].startsWith('Reading Date') && p.length >= 3) {
       const d = p[1].split('/'), t = p[2].split(':');
-      if (d.length === 3 && t.length >= 2) { date = pad2(+d[0]) + pad2(+d[1]) + d[2]; time = pad2(+t[0]) + pad2(+t[1]); }
+      if (d.length === 3 && t.length >= 2) { date = pad2(+d[0]) + pad2(+d[1]) + d[2]; time = t.length===2 || (t.length===3 && /^[0-5]\d$/.test(t[2])) ? startMinute(t[0]+":"+t[1]) : ""; }
     } else if (p[0].startsWith('Probe Serial')) serial = (p[1] || '').slice(0, 6);   // GTILT keeps the first 6 characters
     else if (p[0].startsWith('Reel Serial')) reel = (p[1] || '').slice(0, 6);
     else if (/^Borehole/i.test(p[0]) && p[1]) holeId = p[1];
@@ -319,6 +340,12 @@ function scaleImport(h, imp) {
   return imp.raw.map(r => r.map(v => Math.round(v * 2 * C / Lf)));
 }
 function addImported(h, imp, date, time, name) {
+  if(imp.kind==='csv'||imp.kind==='rpp'){
+    const stamp=fieldStamp(date+' '+time);
+    if(!stamp)throw Error('Check the survey date and start time (MMDDYYYY HHMM).');
+    [date,time]=stamp;
+    if(hasStamp(h,date,time))throw Error('Start time already exists. Compare the readings before importing.');
+  }
   if (imp.raw && imp.kind) {
     if (reviewSensitivity(h) && imp.warnings) imp.warnings.push('Review sensitivity 25,000. Import scale choice: '+(imp.countMode || 'none'));
     if (imp.kind === 'rpp' && imp.warnings) {
@@ -549,7 +576,7 @@ function atlasFaceChanges(saved,incoming) {
 }
 function atlasPlan(h,p,name,mode,baseline) {
   const pairs=[],countOnly=new Set(),faceChanges=new Map(),ambiguous=new Set();
-  const serial=saaSerialOf(name), exact=new Map(), minutes=new Set(), fresh=[], conflicts=[], duplicates=[];
+  const serial=saaSerialOf(name), exact=new Map(), minutes=new Set(), unknownDays=new Set(), fresh=[], conflicts=[], duplicates=[];
   if (!['GT500','top','base'].includes(mode) || (mode==='GT500' && !atlasProfile(p))) throw Error('Confirm an import convention for this array.');
   if (h) {
     if (!isSaaHole(h) || atlas500(h)!==(mode==='GT500') || (h.atlasMode && h.atlasMode!==mode) ||
@@ -564,7 +591,8 @@ function atlasPlan(h,p,name,mode,baseline) {
         if(exact.has(t))ambiguous.add(t);
         exact.set(t,s);
       }
-      else minutes.add(s.head[0].trim()+surveyTime(s).padStart(4,'0'));
+      else if(surveyTime(s)) minutes.add(s.head[0].trim()+surveyTime(s));
+      else unknownDays.add(s.head[0].trim());
     }
   }
   p.datasets.forEach((d,i)=>{
@@ -583,7 +611,7 @@ function atlasPlan(h,p,name,mode,baseline) {
         rows.every((r,j)=>r.every((x,k)=>Math.abs(x-prev.data[j][k])<=1) &&
           [0,2].every(k=>Math.abs(r[k]-r[k+1]-prev.data[j][k]+prev.data[j][k+1])<=1))) countOnly.add(i);
       (same?duplicates:conflicts).push(i);
-    } else if(minutes.has(st.date+st.time)) conflicts.push(i);
+    } else if(unknownDays.has(st.date)||minutes.has(st.date+st.time)) conflicts.push(i);
     else fresh.push(i);
   });
   fresh.sort((a,b)=>p.datasets[a].stamp.localeCompare(p.datasets[b].stamp));
@@ -869,7 +897,7 @@ function averageSurveys(list, label) {
   const head = list[list.length - 1].head.slice(); head[head.length - 1] = label || `Average of ${list.length} sets`;
   return { head, data };
 }
-const sortSurveys = h => { const t = s => { if(atlas500(h)&&surveyWhen(s))return dtStamp(s); if(atlas500(h)&&s.head[0].trim()==='000000')return -Infinity; const w = surveyWhen(s); return w ? w.getTime() : Infinity; }; h.surveys = h.surveys.map((s, i) => [s, i]).sort((a, b) => (t(a[0]) - t(b[0])) || a[1] - b[1]).map(x => x[0]); };
+const sortSurveys = h => { const t = s => surveyWhen(s) ? dtStamp(s) : atlas500(h) && s.head[0].trim()==='000000' ? -Infinity : Infinity; h.surveys = h.surveys.map((s, i) => [s, i]).sort((a, b) => (t(a[0]) - t(b[0])) || a[1] - b[1]).map(x => x[0]); };
 function combineHoles(h, other) {         // File/Combine: add the other file's sets that are not already present
   if (holeN(other) !== holeN(h)) throw new Error(`The other file has ${holeN(other)} readings per set, this one has ${holeN(h)}.`);
   const key = s => s.head[0].trim() + s.head[1].trim() + s.data.map(r => r.join(',')).join(';');
@@ -908,8 +936,10 @@ function matchField(info, cands, aliases) {
   return { i: -1, how: 'no match' };
 }
 /* same wall-clock date and minute (compared as text, so daylight-saving changes cannot merge two readings) */
-const stampKey = (date, time) => `${String(date || '').trim()}|${pad2(Math.floor((parseInt(String(time || '').trim() || '0', 10) || 0) / 100))}${pad2((parseInt(String(time || '').trim() || '0', 10) || 0) % 100)}`;
-const hasStamp = (h, date, time) => { const w = surveyWhen({ head: [date, time] }); if (!w) return false; const k = stampKey(date, time); return h.surveys.some(s => { const t = surveyWhen(s); return t && stampKey(s.head[0], s.head[1]) === k; }); };
+function hasStamp(h,date,time) {
+  const stamp=fieldStamp(date+' '+time);
+  return !!stamp && h.surveys.some(s=>s.head[0].trim()===stamp[0] && surveyTime(s)===stamp[1]);
+}
 /* minimal ZIP writer (stored, no compression): files = [{name, bytes:Uint8Array}] */
 const CRC_T = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
@@ -927,7 +957,7 @@ function zipStore(files) {
   const end = Uint8Array.from([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(cs), ...u32(off), 0, 0]);
   const all = [...parts, ...cen, end]; let tot = 0; for (const a of all) tot += a.length; const out = new Uint8Array(tot); let p = 0; for (const a of all) { out.set(a, p); p += a.length; } return out;
 }
-if (typeof module !== 'undefined') module.exports = { atlasEvidence, atlasSidecars, validateAtlasFrames, atlasSelection, atlasPlan, atlasFaces, atlasLog, atlasProfile, applyAtlas, atlasTime, atlas500, newMetricCsvLog, reviewSensitivity, parseStrat, gdrawLine, surveyTime, normId, fileStem, saaSerialOf, matchField, hasStamp, zipStore, crc32, readGtl, writeGtl, readRpp, readRstCsv, addImported, scaleImport, importSources, holeN, holeConst, holeInterval, holeOffset, holeName, holeSite, holeK, surveyLabel, surveyShort, surveyWhen, bytesToText, textToBytes, parseAtlas3, saaToReadings, saaStamp, newHoleFromSaa, looksLikeAtlas3, looksLikeRawSaa, SAA_C_DEFAULT, parseCorr, corrString, setCorr, hasCorr, parsePattern, patternOf, compressionAt, averageSurveys, sortSurveys, combineHoles, parseTrailer, CORR_FIELD, REMARK1 };
+if (typeof module !== 'undefined') module.exports = { atlasEvidence, atlasSidecars, validateAtlasFrames, atlasSelection, atlasPlan, atlasFaces, atlasLog, atlasProfile, applyAtlas, atlasTime, atlas500, newMetricCsvLog, reviewSensitivity, parseStrat, gdrawLine, surveyTime, fieldStamp, normId, fileStem, saaSerialOf, matchField, hasStamp, zipStore, crc32, readGtl, writeGtl, readRpp, readRstCsv, addImported, scaleImport, importSources, holeN, holeConst, holeInterval, holeOffset, holeName, holeSite, holeK, surveyLabel, surveyShort, surveyWhen, bytesToText, textToBytes, parseAtlas3, saaToReadings, saaStamp, newHoleFromSaa, looksLikeAtlas3, looksLikeRawSaa, SAA_C_DEFAULT, parseCorr, corrString, setCorr, hasCorr, parsePattern, patternOf, compressionAt, averageSurveys, sortSurveys, combineHoles, parseTrailer, CORR_FIELD, REMARK1 };
 
 /* ===================== CALCULATIONS (GTILT conventions) ===================== */
 const newOpt = () => ({ corr: true, cmp: true, spiral: false, delta: 0 });   // delta = skew: rotation of the plot axes (deg) from the A0 groove
@@ -1027,6 +1057,15 @@ function resultant(h, cur, base, opt, az0) {
   return { r, az, A, B };
 }
 /* DT: movement of the shallower end of [lo,hi] relative to the deeper one, taken from the nearest plotted points */
+function ambiguousDepths(h,ranges) {
+  const pts=holePts(h), ties=[];
+  for(const x of new Set(ranges.flat())){
+    const index=nearestIdx(pts,x);
+    if(index+1<pts.length && Math.abs(x-(pts[index]+pts[index+1])/2)<5e-13)
+      ties.push(x+' m between '+pts[index]+' and '+pts[index+1]+' m');
+  }
+  return ties.length ? 'DT depth halfway between readings: '+ties.join(', ')+'. openTILT uses the shallower point. Choose an exact plotted depth for gTILT comparison.' : '';
+}
 function dtValue(h, cx, lo, hi) { const p = holePts(h); return cx[nearestIdx(p, lo)] - cx[nearestIdx(p, hi)]; }
 function rangeSeries(h, surveys, base, col, lo, hi, opt) { return surveys.map(s => dtValue(h, displacement(h, s, base, col, opt).cx, lo, hi)); }
 function rangeThickness(h, lo, hi) { const p = holePts(h); return Math.abs(p[nearestIdx(p, hi)] - p[nearestIdx(p, lo)]); }
@@ -1172,7 +1211,7 @@ function movementCsv(h, rows, level, fromSet) {
   for (const r of rows) out.push([surveyLabel(r.set).replace(/,/g, ''), f(r.days, 2), f(r.a, 2), f(r.b, 2), f(r.res, 2), f(r.az, 1), compass(r.az), f(r.dres, 2), f(r.daz, 1), f(r.rate, 1), f(r.avg, 1), f(r.path, 2)].join(','));
   return out.join('\n') + '\n';
 }
-if (typeof module !== 'undefined') module.exports = Object.assign(module.exports || {}, { azimuthOf, compass, levelValue, movementTable, levelName, movementCsv, newOpt, holePts, holeDepths, initialSurvey, plotClock, nearestIdx, effRows, diffs, displacement, absolute, resultant, dtValue, rangeSeries, rangeThickness, lookbackRate, checksum, median, stats, checkReview, medianChanges, stableIdx, unitC, niceFull, depthAxis, niceTicks, niceRange, resultsCsv, timeCsv, corrReport, holeDepths });
+if (typeof module !== 'undefined') module.exports = Object.assign(module.exports || {}, { azimuthOf, compass, levelValue, movementTable, levelName, movementCsv, newOpt, holePts, holeDepths, initialSurvey, plotClock, nearestIdx, effRows, diffs, displacement, absolute, resultant, ambiguousDepths, dtValue, rangeSeries, rangeThickness, lookbackRate, checksum, median, stats, checkReview, medianChanges, stableIdx, unitC, niceFull, depthAxis, niceTicks, niceRange, resultsCsv, timeCsv, corrReport, holeDepths });
 
 /* ===================== MONITORING ANALYSIS (summary, zones, rates, QA/QC) =====================
    Everything here reports numbers and flags for a person to judge; nothing is declared "unstable" or "critical". */
@@ -1430,9 +1469,8 @@ function summaryCsv(rowsByHole) { return [SUM_HEAD.join(',')].concat(rowsByHole.
 function dtClock(s) {
   const stamp=atlasTime(s);
   if(stamp) return { t:Date.parse(stamp.replace(' ','T')+'Z'), label:stamp.slice(11) };
-  const raw = (s.head[1] || '').trim(), colon = /^(\d{1,2}):(\d{1,2}):?$/.exec(raw);
-  const n = colon ? +colon[1]*100 + +colon[2] : /^\d{1,4}$/.test(raw) ? +raw : NaN;
-  const valid = n < 2400 && n % 100 < 60;
+  const raw = (s.head[1] || '').trim(), colon = raw.includes(':');
+  const minute = startMinute(raw), valid = !!minute, n = +minute;
   const hh = valid ? Math.floor(n/100) : 12, mm = valid ? n%100 : 0;
   const d = s.head[0].trim();
   return { t:Date.UTC(+d.slice(4), +d.slice(0,2)-1, +d.slice(2,4), hh, mm),
@@ -1451,6 +1489,21 @@ function classicTime(ms) {
 }
 function dtSeries(sets) {
   return sets.filter(s => surveyWhen(s) && !s.excluded).sort((a,b) => dtStamp(a)-dtStamp(b));
+}
+// Display only. Classic 500 mm array tables appear to scale integral counts
+// in Single precision and format seven significant digits before printing mm.
+function dtMillimetres(h,zone,key,i) {
+  const value=zone[key][i];
+  if(!Number.isFinite(value))return '';
+  const plain=()=>value.toFixed(3);
+  if(key!=='res' || !atlas500(h) || h.dtPrecision!=='classic' || holeK(h)!==0.01)return plain();
+  const counts=[zone.a[i]*100,zone.b[i]*100];
+  if(!counts.every(n=>Number.isFinite(n) && Math.abs(n-Math.round(n))<1e-8))return plain();
+  const scaled=counts.map(n=>Math.fround(Math.round(n)*Math.fround(0.01)));
+  const magnitude=Math.fround(Math.hypot(...scaled));
+  // Round the decimal digits directly to avoid a second binary rounding at a tie.
+  const [digits,exp]=magnitude.toExponential(6).split('e');
+  return (Math.round(Number(digits+'e'+(Number(exp)+3)))/1000).toFixed(3);
 }
 function dtTable(h, base, opt, sets, ranges, rateHours) {
   const S = dtSeries(sets);
@@ -1667,6 +1720,6 @@ function compareReference(h, base, opt, b) {
   return result;
 }
 if (typeof module !== 'undefined') Object.assign(module.exports,{referenceZones,compareReference});
-if (typeof module !== 'undefined') module.exports = Object.assign(module.exports || {}, { zoneHistory, alarmIdx, biasTable, parseGtiltOut, compareOut, isoDay, dtTable, datedSorted, levelSeries, rateWindows, regressionRate, acceleration, changePoints, detectZones, errorChecks, qaRef, qaSurvey, dataGaps, summarize, interpret, sumRow, SUM_HEAD, summaryCsv, linFit, siteRow, rateText });
+if (typeof module !== 'undefined') module.exports = Object.assign(module.exports || {}, { zoneHistory, alarmIdx, biasTable, parseGtiltOut, compareOut, isoDay, dtTable, dtMillimetres, datedSorted, levelSeries, rateWindows, regressionRate, acceleration, changePoints, detectZones, errorChecks, qaRef, qaSurvey, dataGaps, summarize, interpret, sumRow, SUM_HEAD, summaryCsv, linFit, siteRow, rateText });
 
 

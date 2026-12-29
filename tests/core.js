@@ -423,3 +423,47 @@ console.log('Passed Classic clock transition, duplicate time, placement and Exce
   assert.equal(core.dtTable(log,start,opt,log.surveys,ranges,.001).S.length,2)
   console.log('Passed SAAV nominal vertices, centres, A/B profiles, DT zones and second-resolution rates.')
 }
+
+{
+  const log={surveys:[{head:['02292024','8:5:']},{head:['02292024','','0942']}]};
+  assert.deepEqual(core.fieldStamp('02292024 8:05'),['02292024','0805']);
+  assert.equal(core.hasStamp(log,'02292024','0805'),true);
+  assert.equal(core.hasStamp(log,'02292024','0008'),false);
+  assert.equal(core.hasStamp(log,'02292024','0000'),false);
+  assert.match(core.surveyLabel(log.surveys[1]),/12:00 .*assumed/);
+  for(const input of ['02292023 0805','02292024 2400','02292024 1260','02292024','02292024 9:99','02292024 1200 extra'])
+    assert.equal(core.fieldStamp(input),null);
+  assert.throws(()=>core.addImported(log,csv,'02292024','805','repeat.csv'),/already exists/);
+  assert.equal(log.surveys.length,2);
+}
+
+{
+  const manual=core.readGtl(text)
+  const first=manual.surveys[0]
+  first.head[1]='9:5:'
+  manual.surveys.push({...first,head:[...first.head]})
+  manual.surveys[1].head[1]='0905'
+  const twice=core.readGtl(core.writeGtl(manual))
+  assert.ok(twice.warnings.some(w=>w.includes('repeated survey')))
+  assert.equal(twice.surveys.length,2)
+  assert.equal(core.readRstCsv(csvText.replace('10:15:00','10:15:99')).time,'')
+}
+
+{
+  const profile={nativeAtlas500:true,header:{11:'12500'},dtPrecision:'classic'}
+  const v=Math.hypot(1,10.73),zone={a:[1],b:[10.73],res:[v]}
+  assert.equal(core.dtMillimetres(profile,zone,'res',0),'10.777')
+  assert.equal(core.dtMillimetres({...profile,dtPrecision:'source'},zone,'res',0),'10.776')
+  assert.equal(core.dtMillimetres({...profile,nativeAtlas500:false},zone,'res',0),'10.776')
+  assert.equal(core.dtMillimetres(profile,zone,'a',0),'1.000')
+  assert.equal(zone.res[0],v)
+}
+console.log('Passed survey clock normalization, duplicate review and Classic display checks.')
+
+{
+  const demo=core.readGtl(text),pts=core.holePts(demo)
+  const mid=(pts[0]+pts[1])/2
+  assert.match(core.ambiguousDepths(demo,[[mid,pts[2]]]),/halfway/)
+  assert.equal(core.ambiguousDepths(demo,[[pts[0],pts[1]]]),'')
+  assert.equal(core.ambiguousDepths(demo,[[mid+.001,pts[1]]]),'')
+}
