@@ -1,0 +1,22 @@
+'use strict'
+const assert=require('node:assert/strict')
+const {certificate,stressHistory}=require('../src/vwp-simple')
+const t='VW900001 CF = 1.2475e-01 kPa/B unit Tk = −2e-3 kPa/°C A = -1e-6 kPa/(B unit)² B = -0.1 kPa/B unit'
+const p=certificate(t)
+assert.equal(p.cf,'1.2475e-01')
+assert.equal(p.tk,'-2e-3')
+assert.equal(p.initial,undefined)
+assert.throws(()=>certificate(t+t))
+assert.throws(()=>certificate(t.replace('kPa','MPa')))
+assert.throws(()=>certificate('image only'))
+const lu='100D9999999 Linear Unit with K = 1.02 C f = -0.1 kPa / LU A = -1e-6 kPa / LU² B = -0.1 kPa / LU C T = -0.1 kPa / °C'
+assert.equal(certificate(lu).k,'1.02')
+const stress=stressHistory([['2025-03-12','200'],['2025-01-01','100']])
+assert.equal(stress('2024-12-31',20).ru,null)
+assert.equal(stress('2025-01-01',20).ru,0.2)
+assert.equal(stress('2025-03-12 00:00:00',20).ru,0.1)
+assert.equal(stress('2025-03-12',null).ru,null)
+assert.throws(()=>stressHistory([['2025-02-29','200']]))
+assert.throws(()=>stressHistory([['2025-03-12','0']]))
+assert.throws(()=>stressHistory([['2025-03-12','100'],['2025-03-12','200']]))
+console.log('Passed certificate, precision and dated stress checks.')

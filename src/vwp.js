@@ -12,9 +12,7 @@ const VwpImport = (() => {
     return null
   }
 
-  function csv(input, type) {
-    const allowed = type==='register' ? registerFields : type==='readings' ? readingFields : null
-    if (!allowed) throw Error('Specify register or readings')
+  function csvRows(input) {
     const rows=[]
     let fields=[], value='', quoted=false, closed=false
     const data=input.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')
@@ -39,6 +37,13 @@ const VwpImport = (() => {
       } else value+=c
     }
     if (quoted) throw Error('Unclosed quote')
+    return rows
+  }
+
+  function csv(input, type) {
+    const allowed = type==='register' ? registerFields : type==='readings' ? readingFields : null
+    if (!allowed) throw Error('Specify register or readings')
+    const rows=csvRows(input)
     const headers=(rows.shift()||[]).map(text)
     const required=type==='register'?['id','serial','revision','source']:['serial','time']
     if (headers.some(h=>!allowed.includes(h)) || new Set(headers).size!==headers.length ||
@@ -146,6 +151,6 @@ const VwpImport = (() => {
     for (const r of readings) r.state=r.issues.length?'held':r.repeat?'repeat':'staged'
     return {entries,readings}
   }
-  return {register,stage,csv,registerFields:[...registerFields],readingFields:[...readingFields]}
+  return {register,stage,csv,csvRows,validTime,registerFields:[...registerFields],readingFields:[...readingFields]}
 })()
 if (typeof module!=='undefined') module.exports=VwpImport

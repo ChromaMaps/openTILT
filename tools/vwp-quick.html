@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; worker-src blob:; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<title>openTILT · Piezometer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f4;color:#143531;font:15px/1.5 system-ui,sans-serif}main,header>div{max-width:1130px;margin:auto;padding:20px 24px}header{background:#113833;color:white}header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header b{font-size:21px;letter-spacing:-.6px}header small{color:#b7e7d2}h1{font-size:29px;letter-spacing:-1px;margin:4px 0}p{margin:6px 0 16px;color:#496460}button,.file{background:#116956;color:white;padding:10px 16px;font:600 14px system-ui;border:0;border-radius:7px;cursor:pointer}button:hover,.file:hover{background:#075343}button:disabled{opacity:.45;cursor:default}.minor{background:#dbe9e4;color:#164c40}.minor:hover{background:#cedfd9}section{padding:20px;background:white;border:1px solid #d8e2df;border-radius:12px;min-width:0}h2{font-size:18px;margin:0 0 12px}h2 b{display:inline-block;border-radius:50%;width:26px;background:#e2f3ed;color:#166d57;margin-right:9px;text-align:center;font-size:15px;line-height:26px}.grid,.pair,.trip{display:grid;gap:14px;grid-template-columns:1fr 1fr}.trip{grid-template-columns:repeat(3,1fr)}.grid{align-items:start;grid-template-columns:0.95fr 1.05fr}.pair,.trip{gap:10px;margin:10px 0}label,summary{font-weight:600;font-size:13px;display:block;min-width:0}input,select,textarea{width:100%;padding:9px;border:1px solid #b8ccc6;border-radius:6px;background:white;color:#13352e;font:inherit;margin-top:4px}input[type=checkbox]{width:auto;accent-color:#116956}textarea{font:13px/1.6 monospace;resize:vertical}summary{cursor:pointer;color:#17614f;display:list-item}details{border-top:1px solid #e0eae5;margin-top:14px;padding-top:12px}small,.hint{color:#526f67;font-size:13px;overflow-wrap:anywhere}.hint{margin:9px 0}.notice{padding:10px;background:#fff6df;color:#785216;border-radius:7px;margin:12px 0;font-size:13px}.metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:14px 0}.metrics div{background:#edf6f3;padding:12px;border-radius:8px;min-width:0}.metrics strong{display:block;font-size:22px;overflow-wrap:anywhere}#output{margin-top:14px}table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}td,th{white-space:nowrap;text-align:right;padding:8px;border-bottom:1px solid #dfe7e3}th{background:#eff5f2;position:sticky;top:0}td:first-child,th:first-child{text-align:left}.scroll{overflow:auto;max-height:340px}footer{margin-top:14px;font-size:12px;color:#516961}[hidden]{display:none!important}@media(max-width:760px){.grid{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}main{padding:12px}.trip{grid-template-columns:1fr 1fr}}@media print{header,.grid,button,.file{display:none}.scroll{overflow:visible;max-height:none}}
+</style>
+<header><div><b>openTILT　⁄　VWP</b><small>Offline calculator　•　Local preview</small></div></header>
+<main>
+<div class="row"><h1>Piezometer readings</h1><div><button id="demo" class="minor">Try example</button> <button id="reset" class="minor">Clear</button></div></div>
+<p>One sensor at a time. Files stay on this device. Export results before closing.</p>
+<div class="grid">
+<section><h2><b>1</b>Calibration</h2>
+<button id="upload">Choose PDF and start fresh</button><input type="file" id="pdf" accept=".pdf" hidden>
+<div id="cert" class="hint" role="status">Or enter the factors below. Selecting a PDF clears the session. Scanned sheets need manual entry.</div>
+<div class="pair"><label>Sensor serial<input id="serial"></label><label>Reading convention<select id="kind"><option value="rst">RST · B units</option><option value="lu">LU · signed CF</option></select></label></div>
+<div class="pair"><label>Coefficient units<select id="unit"><option value="">Choose units</option><option>kPa</option><option>MPa</option></select></label><label>Pressure method<select id="method"><option value="linear">Linear</option><option value="polynomial">Polynomial</option></select></label></div>
+<div class="pair"><label id="linear">Linear factor CF<input id="cf"></label><label>Temperature factor Tk / CT<input id="tk"></label><label id="lu" hidden>LU multiplier K<input id="k"></label></div>
+<div id="polynomial" hidden><div class="pair"><label>Polynomial A<input id="a"></label><label>Polynomial B<input id="b"></label></div><small>C is calculated from the installation zero.</small></div>
+<div class="pair"><label>Installation zero · B or LU<input id="initial"></label><label>Initial temperature · °C<input id="initialTempC"></label></div>
+<small>Use the site zero in the selected convention, never the shipped zero.</small>
+<div class="pair"><label>Temperature correction<select id="temperature"><option value="">Choose</option><option value="apply">Apply</option><option value="omit">Omit</option></select></label><label>Barometric correction<select id="barometric"><option value="">Choose</option><option value="apply">Apply</option><option value="omit">Omit</option></select></label></div>
+<div id="bar" hidden><label>Initial atmospheric pressure · kPa<input id="initialBaro"></label><small>Use kPa for all barometer inputs. Check for prior compensation.</small></div>
+<details id="levels"><summary>Water levels and elevations</summary>
+<div class="pair"><label>Fixed tip elevation · m<input id="tipM"></label><label>Ground elevation · m<input id="groundM"></label><label>Vertical datum<input id="datum" placeholder="Survey reference"></label><label>Water unit weight · kPa/m<input id="kPaPerM" value="9.81"></label></div>
+<small>Head uses 9.81 kPa/m unless changed. Elevations require a shared datum. Ground is optional.</small></details>
+</section>
+<section><h2><b>2</b>Observations</h2>
+<div class="row"><button id="load" class="minor">Choose logger or CSV</button><input type="file" id="file" accept=".dat,.csv" hidden><button id="manual" class="minor" hidden>Manual entry</button></div>
+<div class="hint" id="info">Or paste rows from Excel. Use a comma or tab between values.</div>
+<div id="typed"><label>Reading format<select id="format"><option value="reading">B or LU, as calibrated</option><option value="hz">Frequency · Hz</option></select></label>
+<label style="margin-top:14px">Date, reading, temperature °C, barometer kPa<textarea rows="5" spellcheck="false" id="data" placeholder="2026-06-01, 9120, 7.2, 98.4&#10;2026-07-01, 9108, 7.4, 98.7"></textarea></label>
+<small>Use YYYY-MM-DD with optional HH:MM:SS. Leave unused columns blank. Omit the header.</small></div>
+<label id="picker" hidden>Logger channel<select id="channel"></select></label>
+<details id="history"><summary>Optional time series</summary>
+<label>Atmospheric pressure · exact timestamp, kPa<textarea id="air" rows="2" placeholder="2026-06-01 12:00:00, 98.4"></textarea></label>
+<label>Ground survey · effective date, elevation m<textarea id="surface" rows="2" placeholder="2026-06-01, 650"></textarea></label>
+<label>Ru research · effective date, total vertical stress kPa<textarea id="stress" rows="2" placeholder="2026-06-01, 300"></textarea></label>
+<small>Each survey or stress applies from its date until replaced. Ru uses pore pressure divided by supplied total vertical stress at the tip. No inferred stress or interpolation.</small></details>
+<div class="notice">Confirm the sensor, signed coefficients, site zero, units and correction choices. For logger data, also confirm the channel and time basis.</div>
+<label><input id="confirm" type="checkbox"> I checked the calibration and reading source</label>
+<button id="run" style="margin-top:16px;width:100%">Calculate results</button>
+<div id="status" role="alert" class="hint"></div>
+</section></div>
+<section id="output" hidden><div class="row"><h2>Results</h2><button id="save">Export CSV</button></div><div id="summary"></div><div class="metrics" id="metrics"></div><div class="scroll"><table id="table"></table></div></section>
+<footer>Review preview only. Check calculations against the instrument certificate and field records before reporting. Held rows stay in the CSV.</footer>
+</main>
+<script>/*MODULES*/</script>
+<script>/*APP*/</script></html>
