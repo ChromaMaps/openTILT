@@ -1,5 +1,9 @@
 # openTILT handoff and SAAV roadmap
 
+### P3.9U research preview
+
+See [raw workflow and remaining limits](docs/raw-validation.md). This supersedes earlier deferrals for supported raw files only. Keep geometry holds and unverified hardware blocked. Check short intervals and resultant rounding against native tables.
+
 ### P3.3D / P3.4A–B FAR preview
 
 Physical NEAR is pending by owner decision. The software reversal check alone does not verify a field installation. Keep raw conversion, mapping changes and geometry overrides out of this work. Three fresh native tables still used latest increment. The manufacturer's worked example matched 18 of 19 lookback rates with inferred clock ticks. Native 24-hour parity is open. Of the 72 remaining latest-increment differences after clock simulation, 53 were daily resultants and 19 were short intervals.

@@ -565,11 +565,13 @@ aside.left .pnl { border-color:var(--tb-border); box-shadow:none; }
 :root { --accent:var(--tb-primary); }
 
 </style>
+<style>#rawReview{width:min(1180px,97vw);height:94vh;max-width:97vw;max-height:96vh;padding:0;border:0;border-radius:12px;background:#f1f5f6;color:#153f50}#rawReview[open]{display:flex;flex-direction:column}#rawReview::backdrop{background:#102e4188}</style>
 </head>
 <body>
 <header>
   <button id="btnSide" title="Show or hide the side panels" aria-label="Panels">☰</button>
   <h1 class="brand" title="openTILT: slope inclinometer and SAA processing">openTILT</h1>
+  <button id="btnRaw" title="Convert raw TOA5 files for one vertical FAR array">Raw SAAv</button>
   <button class="primary" id="btnOU" title="Open logs, add or update field data, linked folders">＋ Open / Update ▾</button>
   <span style="display:none"><button id="btnOpen"></button><button id="btnImport"></button></span>
   <span class="split"><button id="btnSave" title="Download a copy of this log as a .gtl file. Your original file is never changed.">Save copy (.gtl)</button><button class="caret" id="btnSaveMenu" aria-label="More ways to save" title="More ways to save: over the original, save as, all logs, project">▾</button></span>
@@ -584,7 +586,7 @@ aside.left .pnl { border-color:var(--tb-border); box-shadow:none; }
   <input type="file" id="fileEnv" accept=".csv,.txt" hidden>
   <input type="file" id="fileDir" webkitdirectory multiple hidden>
   <input type="file" id="fileCsv" accept=".csv" multiple hidden>
-  <input type="file" id="fileImp" accept=".dat,.txt,.rpp,.csv,.mat,.log" multiple hidden>
+  <input type="file" id="fileImp" accept=".dat,.cal,.txt,.rpp,.csv,.mat,.log" multiple hidden>
 </header>
 <div id="banner" aria-live="polite"></div>
 <div id="datenote" aria-live="polite"></div>
@@ -674,10 +676,12 @@ aside.left .pnl { border-color:var(--tb-border); box-shadow:none; }
   <div class="foot"><span id="saaCount"></span><label><input type="checkbox" id="saaProject"> Save .opentilt on import</label><button id="saaAudit">Review CSV</button><button id="saaCancel">Cancel</button><button class="primary" id="saaOk">Import</button></div>
 </div></div>
 
+<script src="src/raw-preview.js?v=p39u"></script>
 <script src="src/core.js"></script>
 <script src="src/vdv.js"></script>
+<script src="src/raw-update.js?v=p39u"></script>
 <script src="src/plots.js?v=abb67cc"></script>
 <script src="src/review.js"></script>
-<script src="src/workspace.js?v=abb67cc"></script>
+<script src="src/workspace.js?v=p39u"></script>
 </body>
 </html>

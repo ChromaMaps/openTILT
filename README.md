@@ -8,7 +8,7 @@ An offline desktop browser workspace for slope inclinometers (SI), ShapeArray (S
 
 ## Run the preview
 
-Download the repository ZIP, extract it and open **index.html** in a desktop browser. Keep the src directory beside it. No installation or server is needed. Use trusted local files only. Choose **Import RST CSV** for field readings, **Open a log** for GTL, or **Import SAA or legacy RPP** for processed Atlas_3 DAT and older RPP files. Raw accelerometer records require preprocessing. For a Measurand VDV-template DAT, select the file together with the saa_export_info.txt from the same export. Only metric, vertical, FAR arrays with 500 mm segments, zero azimuth offset and no adjustment or the cyclical adjustment are accepted.
+Download the repository ZIP, extract it and open **index.html** in a desktop browser. Keep the src directory beside it. No installation or server is needed. Use trusted local files only. Choose **Import RST CSV** for field readings, **Open a log** for GTL, or **Import SAA or legacy RPP** for processed Atlas_3 DAT and older RPP files. Use **Raw SAAv** for the [experimental TOA5 workflow and validation limits](docs/raw-validation.md). For a Measurand VDV-template DAT, select the file together with the saa_export_info.txt from the same export. Only metric, vertical, FAR arrays with 500 mm segments, zero azimuth offset and no adjustment or the cyclical adjustment are accepted.
 
 Use file selection or drag and drop. Direct writes and linked folders are disabled in this preview, even where legacy controls are visible. Save a separate copy and keep your originals. Recovery data and settings can persist in the browser profile. Use a dedicated profile for confidential work.
 

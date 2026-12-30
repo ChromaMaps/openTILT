@@ -1,0 +1,79 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>openTILT · SAAv raw review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f6;color:#18364a;font:15px/1.5 system-ui,sans-serif}header{background:#102e41;color:white}nav,main{max-width:1110px;margin:auto;padding:20px 26px}nav,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}nav b{font-size:23px;letter-spacing:-1px}nav b span{color:#79e0c6}nav small,.tag{font-size:12px;font-weight:700;letter-spacing:1.3px}nav small{color:#b6dedc}h1{font-size:clamp(24px,4vw,34px);margin:8px 0 0;letter-spacing:-1px}h2{font-size:18px;margin:0 0 10px}p{margin:6px 0 14px}section,dialog{background:white;border:1px solid #d5e1e3;border-radius:12px;padding:22px;margin:16px 0}button,input,select{font:inherit}button,select,input[type=text]{border:1px solid #bccfd4;background:white;color:#163f50;border-radius:7px;padding:9px 14px}button{cursor:pointer;font-weight:600}button:hover{background:#ecf6f5}.primary{background:#006b60;color:white;border-color:#006b60}.primary:hover{background:#005047}button:disabled{opacity:.5;cursor:default}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:18px 0}.grid label,.metric{background:#f4f8f9;border:1px solid #dce7e9;padding:16px;border-radius:8px;font-weight:650;min-width:0}input[type=file]{display:block;max-width:100%;margin:12px 0 6px;font-size:13px}input::file-selector-button{padding:8px;border-radius:5px;border:1px solid #bccecf;background:white;cursor:pointer}small,.hint{color:#526b78;font-weight:400}#status{white-space:pre-line;overflow-wrap:anywhere}.warn,.bad{color:#884009;background:#fff2db}.warn{padding:12px;border-left:4px solid #d58824}.tag{color:#006b60}.metric strong{display:block;font-size:26px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;font-size:14px;font-variant-numeric:tabular-nums}td,th{padding:11px 9px;border-bottom:1px solid #e2eaec}th{background:#edf3f5}td:first-child{white-space:nowrap}td button{padding:4px 9px}dialog{margin:auto;width:min(680px,94%);max-height:85vh}dialog::backdrop{background:#102e4180}summary{cursor:pointer;font-weight:600}#sources{overflow-wrap:anywhere}input[type=checkbox]{accent-color:#006b60;width:17px;height:17px}#filter{max-width:100%}@media(max-width:580px){main,section,nav{padding:14px}.grid{grid-template-columns:1fr}.metric{display:flex;align-items:center;justify-content:space-between;padding:8px 14px}}
+#library{background:white;border-radius:10px;padding:16px 20px;margin:12px 0;border:1px solid #d5e1e3}#library summary{font-size:17px;color:#006b60}#library button{padding:7px 10px;margin:3px 0}#library .grid{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}#libDetails{white-space:pre-line;overflow-wrap:anywhere}#library td{padding:7px}#library [hidden]{display:none}</style>
+<header><nav><b><span>open</span>TILT</b><small>OFFLINE RESEARCH &nbsp; / &nbsp; P3.9U</small></nav></header>
+<main><div class="bar"><h1>SAAv raw data review</h1><button id="reset">Clear session</button></div>
+<p class="hint">Vertical FAR · 500 mm segments · Unadjusted or cyclical only</p>
+<details id="library">
+ <summary>Calibration library <small> • Search serials and compare files</small></summary>
+ <p>Use the Calibrations folder or its Arrays subfolder. The scan reads filenames first. Check individual files, all saved setups or the full selection.</p>
+ <div class="bar"><div><button id="pickLib">Choose folder</button> <button id="pickFiles">Choose .cal files</button> <button id="rescan">Scan selection</button></div>
+ <button id="linkFolder" hidden>Remember folder</button><button id="unLink" hidden>Forget folder link</button></div>
+ <p id="folderNote" class="hint"></p>
+ <p class="hint">Remembering a folder stores a read-only link in this browser for all arrays. Individual setups may also have their own saved links. No downloads or changes to calibration files.</p>
+ <div class="bar"><label>Find serial <input type="text" inputmode="numeric" id="serial" placeholder="Array number" size="14"></label>
+ <button id="fromLog">Read selected log serial</button>
+ <select id="libFilter" aria-label="Filter calibrations"><option value="all">All candidates</option><option value="saved">Saved arrays</option><option value="attention">Needs review</option><option value="unchecked">Unchecked</option><option value="checked">Passed file checks</option></select></div>
+ <p role="status" id="libStatus"></p><button id="stopLib" hidden>Stop</button>
+ <div id="libSummary" hidden>
+ <div id="libCounts" class="grid"></div>
+ <div class="bar"><div><button id="checkSaved">Check saved setups</button> <button id="checkAll">Check all candidates</button></div>
+ <div><button id="libPrev">Previous</button> <span id="libPage"></span> <button id="libNext">Next</button></div></div>
+ <div class="scroll"><table><thead><tr><th>Serial</th><th>Segments</th><th>Files</th><th>Calibration version</th><th>File status</th><th>Inspect</th></tr></thead><tbody id="libTable"></tbody></table></div>
+ <p id="libEmpty" class="hint"></p></div>
+ <p id="libDetails" aria-live="polite"></p>
+ <small>Only SAAV files with 500 mm segments are listed. Checks verify the file format and supported parameters. A changed file requires review, even if its version number is unchanged. No revision is selected automatically.</small>
+ <p><b>Missing calibration?</b> In SAASuite, open Get Calibration Files, enter the array serial and choose Get. Then scan again. Keep the manufacturer's filename.</p>
+</details>
+
+<details id="profiles"><summary>Saved arrays on this device</summary>
+ <p class="hint">Use one setup per array and installation. Forget the old setup before moving an array or changing calibration. This does not change any log files.</p>
+ <div id="list"></div></details>
+ <details><summary>Setting up a new SAAv</summary>
+ <p>For raw logger readings, use the manufacturer calibration for this exact array. Choose the Calibrations folder or its Arrays subfolder. If the file is missing, use Get Calibration Files in SAASuite with the array serial number. Keep the original .cal filename.</p>
+ <p>Verify the installation settings and initial survey from your records. A new array or a reinstallation needs its own setup. For an existing serial at a new installation, forget the old setup first and open a separate log.</p>
+ <p>For processed gTILT or VDV exports, return to the main workspace and drop the processed file there. Include the matching settings for VDV.</p></details>
+ <section><div class="bar"><h2>1 &nbsp; Select files for one array</h2><button id="demo">Try synthetic example</button></div>
+<div class="grid">
+<label>Logger files<input type="file" id="logs" accept=".dat" multiple><small>One or more raw TOA5 .dat files</small></label>
+<div class="metric"><label>Calibration library<input type="file" id="coeff" accept=".cal" multiple></label><button id="folder" type="button">Choose folder</button><br><small id="folderState">Select one or more .cal files, or choose their folder.</small></div>
+<label>Project settings<input type="file" id="side" accept=".txt"><small>saa_export_info.txt on first use, or enter settings below</small></label>
+<label>Reference times · optional<input type="file" id="reference" accept=".dat"><small>Same array’s gTILT or VDV export. Times only.</small></label></div>
+<details id="manual"><summary>First use without a settings file</summary>
+ <p>Use verified installation records. Leave this off for existing settings.</p>
+ <p><label><input type="checkbox" id="manualOn"> Enter settings manually</label></p>
+ <label>Azimuth offset (°) <input type="text" id="angle" size="6" inputmode="decimal"></label>
+ <select id="mode" aria-label="Installation adjustment"><option value="">Choose adjustment</option><option value="cyclical">Cyclical only</option><option value="unadjusted">Unadjusted</option></select>
+ <p><label><input type="checkbox" id="conditions"> I verified vertical FAR, metric 500 mm, no missing or slaved segments, no filtering, antirotation, bias shift or zero-ends.</label></p></details>
+ <p class="hint">On repeat visits, drop the raw logs alone. Confirm this is the same installation. Open your .opentilt project first to update an existing log. A matching serial opens an append review.</p>
+ <div class="bar"><button id="scan" class="primary">Check inputs</button><small>Offline • Settings are saved only on request.</small></div></section>
+<p id="status" role="status"></p>
+<section id="config" hidden><h2>2 &nbsp; Verify installation</h2><p class="tag" id="match"></p><b id="identity"></b><p id="range"></p><p id="reuse" class="hint"></p>
+<details><summary>Source files</summary><ol id="sources"></ol></details>
+<p id="baseline"><label>Confirmed baseline in logger time &nbsp; <input id="stamp" type="text" placeholder="YYYY-MM-DD HH:mm:ss"></label><br><small>Use the original survey, even if the first available reading is different.</small></p>
+<p><label><input type="checkbox" id="ok"> I confirmed the array, metric settings, unfiltered history and applicable baseline.</label></p>
+<button id="run" class="primary">Preview coordinates</button></section>
+<section hidden id="results"><div class="bar"><h2>3 &nbsp; Quality review</h2><span class="tag">RESEARCH ONLY</span></div>
+<p id="repeatNotice" class="warn" hidden></p><div id="metrics" class="grid"></div><p id="overlap"></p><p id="breakdown"></p><p id="warning"></p><details id="dup"><summary>Identical rows omitted</summary><div id="duplist"></div></details>
+<section id="rememberBox" hidden><h2>Remember this installation</h2>
+ <p id="firstClear"></p>
+ <p class="hint">Stores calibration contents, the selected folder link if used, settings, one baseline reading and held timestamps in this browser. A saved calibration copy cannot detect changes on disk. Select the current file to compare revisions. Keep this device private.</p>
+ <label><input type="checkbox" id="pin"> I verified this original baseline and want to save this setup locally.</label><br>
+ <label><input type="checkbox" id="quick"> Automatically plot clean repeats that include the original baseline.</label>
+ <br><small id="quickNote"></small><p><button id="remember" disabled>Save setup</button> <span role="status" id="savedSetup"></span></p></section>
+ <section style="background:#f5faf9"><h2>Use screened surveys</h2>
+ <div class="bar"><select id="format" aria-label="Export format"><option value="both">gTILT + VDV</option><option value="gt">gTILT only</option><option value="vdv">VDV only</option></select>
+ <label><input type="checkbox" id="limited"> Only times in reference file</label></div>
+ <p id="az"></p><b id="scope"></b>
+ <p><small>Each format has a separate folder with a .dat and saa_export_info.txt. Logger times are preserved. Records restart at zero. Omitted surveys can affect rates. The reference file checks times only.</small></p>
+ <p><label><input id="verified" type="checkbox"> I checked for prior holds and reviewed the gaps and first survey.</label></p>
+ <div class="bar"><button class="primary" id="openLog" disabled>Open in openTILT</button><button id="native" disabled>Download gTILT .dat</button><button id="save" class="primary" disabled>Download ZIP</button></div>
+ <p class="hint">Open in openTILT checks for a matching Classic log before creating a new one. For native gTILT use File → Import → Atlas_3 and enter the full .dat filename if the picker only shows .txt. The format menu applies to ZIP only.</p> <span style="color:#864208" id="saved" role="status"></span></section>
+ <div class="bar"><select id="filter" aria-label="Filter rows"><option value="all">All rows</option><option value="held">Held only</option><option value="geometry">Geometry holds</option><option value="matched">Reference time • geometry holds</option><option value="extra">Outside reference • geometry holds</option><option value="early">Before baseline</option><option value="input">Input holds</option><option value="sensor">Sensor holds</option><option value="other">Other holds</option><option value="clear">Preview only</option></select><div><button id="prev">Previous</button> <span id="page"></span> <button id="next">Next</button></div></div>
+<div class="scroll"><table><thead><tr><th>Logger time</th><th>Source</th><th>Screening result</th><th>XYZ</th></tr></thead><tbody id="body"></tbody></table></div></section>
+<p class="hint">Coordinates are absolute positions relative to FAR, in mm. They are not displacement readings. Retain all existing project holds. Research exports require independent verification before use.</p>
+<dialog id="detail"><div class="bar"><h2 id="title"></h2><button id="close">Close</button></div><p id="reason"></p><table><thead><tr><th>Vertex</th><th>X mm</th><th>Y mm</th><th>Z mm</th></tr></thead><tbody id="points"></tbody></table></dialog>
+</main><script>/*SCRIPT*/</script></html>

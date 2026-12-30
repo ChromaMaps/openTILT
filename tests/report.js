@@ -3,7 +3,7 @@ const {chromium}=require('playwright'),path=require('node:path'),fs=require('nod
 const {pathToFileURL}=require('node:url'),assert=require('node:assert/strict'),c=require('../src/core')
 const output=process.env.REPORT_TEST_DIR
 async function test(){
-  const browser=await chromium.launch({channel:'msedge',headless:true})
+  const browser=await chromium.launch({channel:process.env.REPORT_BROWSER || 'msedge',headless:true})
   try{
     const ctx=await browser.newContext({offline:true})
     await ctx.addInitScript(()=>{window.print=()=>{}})

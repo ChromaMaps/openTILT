@@ -2644,7 +2644,148 @@ if (typeof document !== 'undefined') (function () {
     if (!entries.some(en => en && en.isDirectory)) return plain;
     const out = []; for (const en of entries) await walkEntry(en, out, 0); return out.length ? out : plain;
   }
+  // Raw logger inputs stay isolated until the operator explicitly requests a new log.
+  function rawDestination(matches,out,p,held) {
+    return new Promise(resolve=>{
+      const dialog=document.createElement('dialog')
+      dialog.id='rawUpdate'
+      dialog.setAttribute('aria-label','Review matching SAAv logs')
+      dialog.style.cssText='width:min(590px,94vw);max-height:90vh;overflow:auto;border:1px solid #b9cdd1;border-radius:14px;padding:24px;color:#153b49;background:white;font:15px/1.5 system-ui'
+      dialog.innerHTML='<strong style="color:#006b60">SAAv · Monitoring update</strong><h2 style="margin:8px 0">Review before appending</h2><label>Matching log <select style="width:100%;padding:8px" id="rawTarget"></select></label><p id="rawCutoff"></p><div id="rawCounts" style="display:grid;grid-template-columns:1fr auto;gap:5px 12px;background:#eff6f6;padding:15px;border-radius:8px"></div><details hidden><summary>Historical differences</summary><pre style="max-height:130px;overflow:auto"></pre></details><p id="rawAdvice"></p><div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end"><button id="rawCancel">Back</button><button id="rawSeparate">Open separately</button><button class="primary" id="rawAppend" disabled>Append</button></div>'
+      document.body.append(dialog)
+      const get=k=>dialog.querySelector('#'+k)
+      const select=get('rawTarget'), apply=get('rawAppend'),details=dialog.querySelector('details')
+      const finish=x=>{dialog.close();dialog.remove();resolve(x)}
+      if(matches.length>1)select.add(new Option('Choose the installation…',''))
+      matches.forEach((L,i)=>select.add(new Option((logs.indexOf(L)+1)+' · '+L.fileName+' · '+holeName(L.hole)+' · '+L.hole.surveys.length+' surveys',String(i))))
+      let current=null
+      function refresh(){
+        current=null;apply.disabled=true;details.hidden=true
+        get('rawCounts').replaceChildren()
+        get('rawCutoff').textContent=''
+        get('rawAdvice').textContent='Several logs have this serial. Verify the installation and choose one.'
+        if(select.value==='')return
+        const target=matches[Number(select.value)]
+        try{
+          const q=rawUpdates.plan(target.hole,p,out.filename,held)
+          const staged=rawUpdates.stage(target.hole,p,out.filename,held)
+          const stamp=i=>p.datasets[i].stamp
+          const entries=[
+            ['Newer surveys to append',q.append.length],['Already stored',q.duplicates.length],
+            ['Conflicting surveys',q.conflicts.length],['Earlier gaps left unchanged',q.earlier.length],
+            ['Previously held times skipped',q.blocked.length],['Held input rows',held.length],
+            ['New review records',staged.reviewCount]]
+          for(const [label,n] of entries){
+            const title=document.createElement('span'),value=document.createElement('strong')
+            title.textContent=label;value.textContent=n;get('rawCounts').append(title,value)
+          }
+          get('rawCutoff').textContent='Latest stored time '+q.cutoff+(q.append.length?' · Append through '+stamp(q.append.at(-1)):'')
+          const issues=[...q.conflicts.map(i=>stamp(i)+'  Conflict'),...q.earlier.map(i=>stamp(i)+'  Earlier gap'),...q.blocked.map(i=>stamp(i)+'  Existing hold')]
+          details.hidden=!issues.length
+          details.querySelector('pre').textContent=issues.join('\n')
+          apply.disabled=!q.append.length&&!staged.reviewCount
+          apply.textContent=q.append.length?'Append '+q.append.length+(q.append.length===1?' survey':' surveys'):staged.reviewCount?'Save review records':'Up to date'
+          get('rawAdvice').textContent=(apply.disabled?'No changes needed. ':'')+'Existing surveys, baseline and plot settings stay in place. Conflicts are retained for review. Save the .opentilt project after updating.'
+          current={target,original:target.hole,staged,q}
+        }catch(e){get('rawAdvice').textContent=e.message}
+      }
+      select.onchange=refresh
+      dialog.oncancel=e=>{e.preventDefault();finish(null)}
+      get('rawCancel').onclick=()=>finish(null)
+      get('rawSeparate').onclick=()=>finish('separate')
+      apply.onclick=()=>{if(current&&!apply.disabled)finish(current)}
+      refresh();dialog.showModal()
+    })
+  }
+
+  function applyRawUpdate(result){
+    const {target:L,original,staged,q}=result
+    if(!logs.includes(L)||L.hole!==original)throw Error('The target changed. Review this import again.')
+    stash()
+    const before=new Map([[L,{hole:cl(original),base:original.surveys.indexOf(L.base),
+      checked:original.surveys.map((s,i)=>L.checked.has(s)?i:-1).filter(i=>i>=0),dirty:L.dirty}]])
+    lastBatch={before,aliases:cl(prefs.aliases||{}),nBefore:logs.length,created:[],files:1,added:staged.added.length,at:Date.now()}
+    L.hole=staged.next
+    L.checked=new Set(L.checked)
+    if(staged.added.length)L.checked.add(staged.added.at(-1))
+    L.dirty=true;L.hist=null;L._cache=null;L._st=null
+    li=-1;ver++;activate(logs.indexOf(L));record()
+    banner(['Updated '+L.fileName+' · '+staged.added.length+' appended · '+q.duplicates.length+' unchanged · '+q.conflicts.length+' conflicts · '+staged.reviewCount+' new review records. Save project (.opentilt) to retain XYZ and holds.'])
+  }
+
+
+  function rawReview(bundle={logs:[],coeff:[],side:[],reference:[]}) {
+    const box=document.createElement('dialog')
+    box.id='rawReview'
+    box.setAttribute('aria-label','Raw SAAv review')
+    box.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 16px"><b>SAAv conversion preview</b><button type="button">Close review</button></div><iframe title="Raw logger screening" style="flex:1;width:100%;border:0"></iframe>'
+    const frame=box.querySelector('iframe')
+    const close=()=>{box.close();box.remove()}
+    box.oncancel=e=>{e.preventDefault();close()}
+    box.querySelector('button').onclick=close
+    frame.onload=()=>{
+      const win=frame.contentWindow
+      win.previewLog=async(out,held)=>{
+        const p=await readArrayFile(out.text,out.filename,[new File([out.info],'saa_export_info.txt')])
+        if(!box.open||!p.orientationVerified||!atlasProfile(p)||p.nOk!==out.count||p.datasets.length!==out.count)
+          throw Error('Classic import did not confirm every screened row.')
+        const h=atlasLog(out.filename,p,'GT500')
+        h.dtPrecision='classic'
+        p.adjustment=p.declaredAdjustment
+        stash()
+        const matches=rawUpdates.candidates(logs,out.filename)
+        if(matches.length){
+          const decision=await rawDestination(matches,out,p,held)
+          if(!decision||!box.open)return
+          if(decision!=='separate'){
+            applyRawUpdate(decision)
+            close()
+            return
+          }
+        }
+        const imported=applyAtlas(h,p,out.filename,'GT500',p.datasets.map((_,i)=>i))
+        if(imported.length!==out.count)throw Error('Review timestamp conflicts before plotting.')
+        h.atlasReview=held
+        const stem=fileStem(out.filename)+'-raw'
+        let filename=stem+'.gtl',n=1
+        while(logs.some(l=>l.fileName===filename))filename=stem+'-'+(++n)+'.gtl'
+        close()
+        addLog(h,filename,false)
+        checked=new Set(thin(imported,20))
+        checked.add(imported[0]);checked.add(imported.at(-1))
+        dirty=true;ver++;record();renderList();render()
+        banner(['Raw SAAv preview • '+imported.length+' screened surveys • '+held.length+' held. '+(out.reused?'Saved setup applied. ':'')+(out.cached?'Using the saved calibration copy. ':'')+(out.restored?'Includes the saved original baseline. ':'')+'Save the project to retain seconds, XYZ and review records.'])
+      }
+      win.receiveRaw(bundle)
+    }
+    frame.srcdoc=rawPreviewDocument
+    document.body.append(box)
+    box.showModal()
+  }
+  $('btnRaw').onclick=()=>rawReview()
+  async function routeRaw(files) {
+    const logs=[],reference=[],coeff=[],side=[],other=[]
+    for(const f of files){
+      if(/\.dat$/i.test(f.name)){
+        const head=await f.slice(0,2048).text()
+        if(looksLikeRawSaa(head))logs.push(f)
+        else reference.push(f)
+      }else if(/\.cal$/i.test(f.name))coeff.push(f)
+      else if(/^saa_export_info\.txt$/i.test(f.name))side.push(f)
+      else other.push(f)
+    }
+    if(!logs.length)return false
+    if(other.length||side.length>1||reference.length>1){
+      banner(['Drop one array at a time with its raw logs, calibration, one saa_export_info.txt and at most one optional processed reference. Other files were left untouched.'])
+      return true
+    }
+    rawReview({logs,reference,coeff,side})
+    return true
+  }
+
+
   async function handleFiles(fs) {
+    if(await routeRaw(fs))return;
     if (!fs.length) { banner(['Nothing readable was dropped. Browsers cannot read files that are only in the cloud (OneDrive/SharePoint "online-only") or inside a zip/email: copy the file to a normal folder first, or use Open.']); return; }
     const isOther = f => atlasSidecars.includes(f.name.toLowerCase()) || /\.(rpp|csv|dat|txt)$/i.test(f.name), isGtl = f => /\.(gtl|bh)$/i.test(f.name) || !/\./.test(f.name), skip = fs.filter(f => !isOther(f) && !isGtl(f) && !/\.(opentilt|jtilt)$/i.test(f.name));
     const proj = fs.filter(f => /\.(opentilt|jtilt)$/i.test(f.name)), others = fs.filter(isOther), gs = fs.filter(isGtl);
