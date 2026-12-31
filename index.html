@@ -564,6 +564,18 @@ aside.left .pnl { border-color:var(--tb-border); box-shadow:none; }
 .basecard { background:var(--tb-bg); }
 :root { --accent:var(--tb-primary); }
 
+
+#e_status {font-size:13px; margin:4px 0 8px; line-height:1.5}
+#e_status .badc {font-weight:600}
+#e_diag summary {cursor:pointer; padding:6px; font-weight:600}
+#ed .side svg {max-width:49%; height:auto}
+@media(max-width:1080px) {
+ #ed {flex-direction:column;overflow:auto}
+ #ed .tbl {min-width:0;flex:none;max-height:45vh}
+ #ed .side {width:100%;overflow:visible}
+ #ed .plots {justify-content:center}
+ #ed th {padding:5px}
+}
 </style>
 <style>#rawReview{width:min(1180px,97vw);height:94vh;max-width:97vw;max-height:96vh;padding:0;border:0;border-radius:12px;background:#f1f5f6;color:#153f50}#rawReview[open]{display:flex;flex-direction:column}#rawReview::backdrop{background:#102e4188}
 /* Keep the empty canvas independent of the saved panel layout. */
@@ -697,6 +709,6 @@ header .tgrp {flex-wrap:wrap}
 <script src="src/raw-update.js?v=p39u"></script>
 <script src="src/plots.js?v=abb67cc"></script>
 <script src="src/review.js"></script>
-<script src="src/workspace.js?v=p53"></script>
+<script src="src/workspace.js?v=p55"></script>
 </body>
 </html>

@@ -1,0 +1,55 @@
+const {chromium}=require('playwright')
+const assert=require('node:assert/strict')
+const core=require('../src/core')
+const path=require('node:path')
+const {pathToFileURL}=require('node:url')
+;(async()=>{
+ const browser=await chromium.launch({channel:process.env.REPORT_BROWSER||'chrome'})
+ try{
+  for(const width of [1440,820]){
+   const p=await browser.newPage({offline:true,viewport:{width,height:880}})
+   p.setDefaultTimeout(4500)
+   const errors=[]
+   p.on('pageerror',e=>errors.push(e.message))
+   const h=core.newHoleFromSaa('DEMO',20,500,12500,'Synthetic')
+   for(let i=0;i<2;i++){
+    const data=Array.from({length:20},(_,j)=>[10+i+j,-j,j*2,j===6?900:-j*2])
+    core.addImported(h,{data},'01012025',i?'0600':'0000','demo.csv')
+   }
+   await p.goto(pathToFileURL(path.resolve(__dirname,'../index.html')).href)
+   await p.evaluate(source=>{
+    const dt=new DataTransfer()
+    dt.items.add(new File([source],'example.gtl'))
+    document.body.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}))
+   },core.writeGtl(h))
+   await p.click('#btnReadings')
+   const grid=p.locator('#e_tbl')
+   const snapshot=()=>grid.locator('tr[data-i]').evaluateAll(rows=>rows.map(row=>[
+    ...Array.from(row.querySelectorAll('input'),n=>Number(n.value)),
+    ...Array.from(row.querySelectorAll('.sum'),n=>Number(n.textContent))
+   ]))
+   const initial=await snapshot()
+   assert.equal(initial.length,20)
+   for(const [a,b,c,d,x,y] of initial){assert.equal(a+b,x);assert.equal(c+d,y)}
+   assert.equal(initial[6][5],912)
+   assert(await grid.locator('tr.flag').count()>0)
+   await p.click('#e_prev')
+   assert.equal((await snapshot())[0][0],initial[0][0]-1)
+   await p.click('#e_next')
+   assert.deepEqual(await snapshot(),initial)
+   if(process.env.WORKSPACE_SHOTS)await p.screenshot({path:path.join(process.env.WORKSPACE_SHOTS,'grid'+width+'.png')})
+   if(!process.env.GRID_BASELINE){
+    assert(await p.isHidden('#e_hist'))
+    assert(await p.isVisible('#e_status .badc'))
+    assert(await p.locator('#e_status').innerText().then(s=>s.includes('flagged')))
+    await p.click('#e_diag summary')
+    assert(await p.isVisible('#e_hist'))
+    assert(await p.isVisible('#e_rev'))
+    assert.deepEqual(await snapshot(),initial)
+   }
+   assert.deepEqual(errors,[])
+   await p.close()
+  }
+  console.log('Offline survey navigation, checksum sums and diagnostics passed')
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

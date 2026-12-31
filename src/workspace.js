@@ -828,7 +828,7 @@ if (typeof document !== 'undefined') (function () {
         <span class="seg" id="e_mode"><button data-m="readings" class="on">Readings</button><button data-m="prev">Change from previous</button><button data-m="orig">Change from original</button></span>
         <button class="sm" id="e_bias">Estimate bias shifts</button><button class="sm" id="e_factor">Factor…</button><button class="sm" id="e_switch">Switch columns…</button><button class="sm" id="e_undo">Undo edit</button>
       </div>
-      <div class="ed" id="ed"><div class="tbl" id="e_tbl"></div><div class="side"><div class="plots" id="e_plots"></div><div id="e_hist" class="plots"></div><div class="rev" id="e_rev"></div></div></div>`;
+      <div id="e_status" role="status"></div><div class="ed" id="ed"><div class="tbl" id="e_tbl"></div><div class="side"><div class="plots" id="e_plots"></div><details id="e_diag"><summary>Checksum diagnostics and histograms</summary><div id="e_hist" class="plots"></div><div class="rev" id="e_rev"></div></details></div></div>`;
     const d = dialog('Readings and checksums', body, [{ label: 'Close' }], { wide: true, onclose: () => { redrawHook = null; hilite = -1; renderList(); render(); }, onkey: (e, dd) => {
       if (e.target.tagName === 'INPUT' && !(e.key === 'ArrowUp' || e.key === 'ArrowDown')) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); select(Math.min(n - 1, sel + 1), true); } else if (e.key === 'ArrowUp') { e.preventDefault(); select(Math.max(0, sel - 1), true); }
@@ -871,6 +871,12 @@ if (typeof document !== 'undefined') (function () {
     }
     function plots() {
       const s = cur(), rv = [0, 1].map(c => checkReview(s, c, holeK(hole)));
+      const summary = rv.map((r,c) => {
+        const alerts = [!r.meanOk && 'mean outside range', !r.stdOk && 'high standard deviation', r.flags.length && r.flags.length + ' flagged'].filter(Boolean);
+        return '<b>' + 'AB'[c] + '</b> mean ' + r.st.mean.toFixed(1) + ', std ' + r.st.std.toFixed(1)
+          + (alerts.length ? ' <span class="badc">' + alerts.join(', ') + '</span>' : '');
+      });
+      d.q('#e_status').innerHTML = '<b>Raw checksums</b> (counts) &nbsp; ' + summary.join(' &nbsp; · &nbsp; ');
       d.q('#e_plots').innerHTML = checkPlot(hole, s, 0, sel) + checkPlot(hole, s, 1, sel);
       d.q('#e_hist').innerHTML = histPlot(hole, s, 0) + histPlot(hole, s, 1);
       const line = c => { const r = rv[c], nm = 'AB'[c]; return `<b>${nm}:</b> mean ${r.st.mean.toFixed(1)} <span class="${r.meanOk ? 'ok' : 'badc'}">${r.meanOk ? 'ok' : 'outside ±' + (50 * unitC(hole)).toFixed(0)}</span>, std ${r.st.std.toFixed(1)} <span class="${r.stdOk ? 'ok' : 'badc'}">${r.stdOk ? 'ok' : 'high (typical under ' + r.guideStd.toFixed(0) + ' counts = ' + r.guideMm.toFixed(2) + ' mm)'}</span><br>Worst jumps between neighbours: ${r.jumps.map(j => `<a data-go="${j.i}">#${j.i} to #${j.i + 1} (${j.jump > 0 ? '+' : ''}${j.jump})</a>`).join(', ')}<br>Far from the median: ${r.flags.length ? r.flags.map(i => `<a data-go="${i}">#${i + 1}</a>`).join(', ') : 'none'}`; };
