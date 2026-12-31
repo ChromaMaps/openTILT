@@ -135,7 +135,7 @@
 .pnl.grow { flex:1; min-height:0; display:flex; flex-direction:column; } .pnl.grow .pb { flex:1; min-height:0; display:flex; flex-direction:column; } .pnl.grow.c { flex:none; }
 .dlg h2 { display:flex; align-items:center; justify-content:space-between; gap:8px; } 
 #sumbar.min > :not(.keep) { display:none; } #procNote { cursor:pointer; } 
-body.focus aside.left, body.focus aside.right, body.focus #sumbar, body.focus #procNote, body.focus #status, body.focus #banner { display:none !important; }
+body.focus #btnCorrToggle, body.focus aside.left, body.focus aside.right, body.focus #sumbar, body.focus #procNote, body.focus #status, body.focus #banner { display:none !important; }
 #focusExit { display:none; position:fixed; right:14px; top:10px; z-index:15; } body.focus #focusExit { display:block; }
 
 body:not(.adv) .advonly { display:none !important; }
@@ -601,7 +601,7 @@ header .tgrp {flex-wrap:wrap}
   <span style="display:none"><button id="btnOpen"></button><button id="btnImport"></button></span>
   <span class="split"><button id="btnSave" title="Download a copy of this log as a .gtl file. Your original file is never changed.">Save copy (.gtl)</button><button class="caret" id="btnSaveMenu" aria-label="More ways to save" title="More ways to save: over the original, save as, all logs, project">▾</button></span>
   
-  <span class="tgrp"><button id="btnAnalyze">Analyze ▾</button><button id="btnDTTable" disabled title="Open a log for A/B displacement and rates by depth range">DT Table</button><button id="btnTabulate" title="Survey tables and plot coordinates">Tabulate</button><button id="btnOut">Report ▾</button><button id="btnReadings" title="Readings and checksums: edit readings, swap A/B, reverse A0/A180, apply factors">Readings</button></span>
+  <span class="tgrp"><button id="btnAnalyze">Analyze ▾</button><button id="btnDTTable" disabled title="Open a log for A/B displacement and rates by depth range">DT Table</button><button id="btnTabulate" title="Survey tables and plot coordinates">Tabulate</button><button id="btnOut">Report ▾</button><button id="btnReadings" title="Readings and checksums: edit readings, swap A/B, reverse A0/A180, apply factors">Readings</button><button id="btnCorrToggle" hidden aria-controls="drawer" aria-expanded="false">Corrections</button></span>
   <span style="display:none"><button id="btnUndo" disabled></button><button id="btnRedo" disabled></button><button id="btnRefresh"></button><button id="btnHelp"></button></span>
   <input type="file" id="workspaceFiles" multiple hidden>
   <button id="btnMore" title="Project, edit, preferences, audit and other tools">More ▾</button>
@@ -662,7 +662,6 @@ header .tgrp {flex-wrap:wrap}
       <select id="rateSel" title="Rate lookback" style="display:none"><option value="prev">Rate: previous survey</option><option value="1">gTILT Classic · 24 h</option><option value="7">Rate: 7 days</option><option value="30">Rate: 30 days</option><option value="90">Rate: 90 days</option><option value="365">Rate: 365 days</option></select>
       <span class="seg" id="procSeg" title="Raw readings, or readings with the stored corrections applied"><button data-p="raw">Raw</button><button data-p="corr" class="on">Corrected</button><button data-p="native" title="Compare to gTILT Classic with zero shift and rotation, no Cal or depth adjustments, and native numerical precision">Classic compare</button></span>
       <button id="corrBadge" class="sm advonly" title="Open the corrections panel">0 corrected</button>
-      <button id="btnCorrToggle" style="display:none">Corrections</button>
       <label id="timeMonoWrap" style="display:none;align-items:center;gap:5px;font-size:12px;white-space:nowrap"><input type="checkbox" id="timeMono"> B&amp;W</label>
         <button id="btnAxes" title="Quick axis controls: zoom, depth range, dates">Axes ⇕</button><button id="btnSettings">Plot settings ⚙</button><select id="zoomSel" style="display:none" title="Plot size on screen" aria-label="Plot size"><option value="1">Size: Fit</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option></select>
       <button id="btnFocus" title="Focus mode: hide side panels and bars (key: F)">⛶ Focus</button>
@@ -709,6 +708,6 @@ header .tgrp {flex-wrap:wrap}
 <script src="src/raw-update.js?v=p39u"></script>
 <script src="src/plots.js?v=abb67cc"></script>
 <script src="src/review.js"></script>
-<script src="src/workspace.js?v=p55undo"></script>
+<script src="src/workspace.js?v=p56"></script>
 </body>
 </html>

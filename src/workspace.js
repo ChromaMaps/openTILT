@@ -239,6 +239,7 @@ if (typeof document !== 'undefined') (function () {
     $('timeMonoWrap').style.display = isTime() ? 'inline-flex' : 'none'; $('timeMono').checked = !!prefs.timeMono;
       $('rateSel').style.display = ptype === 'rate' ? '' : 'none'; $('rateSel').value = prefs.rateDays || '1';
     const rawMode = !(opt.corr || opt.cmp); $('procSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.p===(opt.native?'native':rawMode?'raw':opt.corr&&opt.cmp?'corr':'custom')));
+    $('btnCorrToggle').hidden = !hole;
     const nc = hole ? selected().filter(hasCorr).length : 0; $('corrBadge').textContent = `${nc} stored`; $('corrBadge').style.display = hole ? '' : 'none';
     /* processing context: what the plot is based on (V25) */
     const pn = $('procNote'); pn.style.display = hole ? '' : 'none'; pn.className = 'procnote' + (rawMode ? ' raw' : '');
@@ -743,14 +744,14 @@ if (typeof document !== 'undefined') (function () {
     touch(); drawer();
   }
   function drawer() {
-    const D = $('drawer'); D.classList.toggle('show', drawerOpen && !!hole); $('btnCorrToggle').textContent = drawerOpen ? 'Corrections ◂' : 'Corrections ▸';
+    const D = $('drawer'); D.classList.toggle('show', drawerOpen && !!hole); $('btnCorrToggle').setAttribute('aria-expanded',String(drawerOpen && !!hole));
     if (!drawerOpen || !hole) return;
     if (!corrSet || !hole.surveys.includes(corrSet)) corrSet = selected().filter(s => s !== base).pop() || hole.surveys[hole.surveys.length - 1];
     const c = parseCorr(corrSet), pat = (corrSet.head[REMARK1] || '').trim(), pats = parsePattern(pat);
     const idx = hole.surveys.indexOf(corrSet);
-    let h = `<h3 style="margin:0 0 4px">Corrections</h3>
+    let h = `<button id="closeCorrections" class="sm" style="float:right" aria-label="Close corrections">Close</button><h3 style="margin:0 0 4px">Corrections</h3>
       <div class="hint">Applied to one survey at a time, reversibly. The raw readings are never changed. Faint dashed blue lines show where the survey plotted before each change; Refresh clears them.</div>
-      <div style="margin:6px 0"><select id="cset" style="width:100%">${hole.surveys.map((s, i) => `<option value="${i}" ${s === corrSet ? 'selected' : ''}>${i + 1}. ${esc(surveyLabel(s))}${hasCorr(s) ? ' *' : ''}</option>`).join('')}</select></div>
+      <div style="margin:6px 0"><select id="cset" aria-label="Survey for corrections" style="width:100%">${hole.surveys.map((s, i) => `<option value="${i}" ${s === corrSet ? 'selected' : ''}>${i + 1}. ${esc(surveyLabel(s))}${hasCorr(s) ? ' *' : ''}</option>`).join('')}</select></div>
       <div style="display:flex;gap:5px;margin-bottom:6px"><button class="sm" id="cprev">◀ Prev</button><button class="sm" id="cnext">Next ▶</button><label class="hint"><input type="checkbox" id="ckeep" ${keepTraces ? 'checked' : ''}> keep traces</label><button class="sm" id="crefresh">Refresh</button></div>`;
     for (const k of CORR_KEYS) h += `<div class="crow"><b>${CLABEL[k]}</b><input type="text" data-c="${k}" value="${c[k] ? trimNum(c[k]) : '0'}"><div class="steps">${STEPS[k].map(st => `<button class="sm" data-c="${k}" data-st="${st}">${st > 0 ? '+' : ''}${st}</button>`).join('')}</div></div>`;
     h += `<div class="hint">ZA/ZB: bias shift added to the A0/B0 readings (counts). ROTA/ROTB: accelerometer rotation (radians). Cal_A/Cal_B inputs are changes from unity. Enter 0.01 here for a GTL multiplier of 1.01. Verify calibrated results separately (also under Analyze → Engineering tools → Probe sensitivity).</div>
@@ -766,6 +767,7 @@ if (typeof document !== 'undefined') (function () {
       <div class="hint">GTL copies store spiral angles. Check the apply switch separately in each program.</div>
       <hr><div class="hint">Current text in the file (subheader line ${CORR_FIELD.idx + 1}): <code>${esc(corrString(c)) || '(none)'}</code></div>`;
     D.innerHTML = h;
+    D.querySelector('#closeCorrections').onclick = () => { drawerOpen = false; drawer(); document.getElementById('btnCorrToggle').focus(); };
     D.querySelector('#cset').onchange = e => { corrSet = hole.surveys[+e.target.value]; ghosts = []; renderList(); drawer(); };
     D.querySelector('#cprev').onclick = () => { if (idx > 0) { corrSet = hole.surveys[idx - 1]; ghosts = []; renderList(); drawer(); } };
     D.querySelector('#cnext').onclick = () => { if (idx < hole.surveys.length - 1) { corrSet = hole.surveys[idx + 1]; ghosts = []; renderList(); drawer(); } };
@@ -2641,7 +2643,12 @@ if (typeof document !== 'undefined') (function () {
     { h: 'Setup' }, ['Linked-folder setup…', linkDialog], prefs.ui.adv && ['Open and keep a link to one file…', openLinked]].filter(Boolean)); };
   $('btnSaveMenu').onclick = e => { e.stopPropagation(); if (!hole) { notify('Open a log first.'); return; } const nd = dirtyLogs().length, lk = !!(logs[li] && logs[li].handle); menu($('btnSave'), [['Save copy of this log (.gtl)', () => { stash(); saveOne(); }], [`Save changed logs (ZIP)${nd ? ` · ${nd} changed` : ''}`, saveZip], null, ['Save project (.opentilt)…', saveProject]]); };
   $('chkGeo').onchange = e => { prefs.showGeo = e.target.checked; savePrefs(); render(); }; $('chkGeo').checked = prefs.showGeo !== false; $('btnColours').onclick = coloursDialog;
-  $('btnCorrToggle').onclick = () => { drawerOpen = !drawerOpen; drawer(); };
+  $('btnCorrToggle').onclick = () => {
+    if (!hole) return;
+    drawerOpen = !drawerOpen;
+    drawer();
+    if (drawerOpen) $('closeCorrections').focus();
+  };
   $('btnAxes').onclick = e => { e.stopPropagation(); const p = $('axpop'); if (p.style.display === 'block') p.style.display = 'none'; else { if (!p.style.left) p.style.top = Math.round($('ptool').getBoundingClientRect().bottom + 8) + 'px'; p.style.display = 'block'; axPanel(); } };
   document.addEventListener('keydown', e => { if (e.key === 'Escape') $('axpop').style.display = 'none'; });
   document.body.classList.toggle('printbars', !!prefs.printBars);
