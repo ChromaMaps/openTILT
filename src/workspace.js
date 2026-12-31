@@ -246,7 +246,7 @@ if (typeof document !== 'undefined') (function () {
       const pTip = opt.native?'Native comparison uses zero shift and rotation, Classic accumulation and latest-increment timing. Stored calibration and depth corrections are ignored.': ['ap','pairap'].includes(ptype) ? 'Absolute position excludes calibration and depth adjustment. Stored marks indicate available corrections.' : rawMode ? 'Raw view: stored corrections are temporarily ignored (they are not deleted). Click to switch to the Corrected view.' : opt.corr && opt.cmp ? (nc ? nc + ' plotted survey(s) have stored corrections applied (bias, rotation, calibration, depth). Click to switch to the Raw view.' : 'No plotted survey has stored corrections, so this equals the Raw view. Click to switch to the Raw view.') : 'Custom processing set in the Corrections panel.';
       pn.innerHTML = `<a href="#" data-cx="base" title="Change the baseline survey">Baseline: ${base && surveyWhen(base) ? esc(dFmt(surveyWhen(base))) : 'n/a'}</a><span class="sep">|</span><a href="#" data-cx="proc" title="${esc(pTip)}">${ex.rotationMode === 'rst' ? 'RST angles' : ex.rotationMode === 'absolute' ? 'Compass' : 'gTILT Classic'} · ${pv}${!rawMode && nc ? ` (${nc} stored)` : ''}</a><span class="sep">|</span><a href="#" data-cx="az" title="Direction of the A groove. Click to change.">${azIsSet(ex) ? 'A0 azimuth: ' + d3(ex.az0) : 'A0 azimuth not set'}</a>${sk ? `<span class="sep">|</span><a href="#" data-cx="az" title="The A and B axes are rotated to this direction. Click to change.">Plot A: ${d3(ex.skew)}</a>` : ''}${(() => { const st = ex.strat || {}, nl = (st.layers || []).length, nm = (st.marks || []).length; const t = nl || nm ? (prefs.showGeo === false ? 'Geology hidden' : `Geology: ${nl} layer${nl === 1 ? '' : 's'}${nm ? `, ${nm} marker${nm === 1 ? '' : 's'}` : ''}`) : gdrawShown(hole).length ? 'gTILT drawings ('+gdrawShown(hole).length+')' : 'Add geology'; return `<span class="sep">|</span><a href="#" data-cx="geo" title="Geology / stratigraphy layers and markers for this hole. Click to edit.">${t}</a>`; })()}`; }
     document.body.classList.toggle('nolog', !hole);
-    if (!hole) { dateNote(); $('sumbar').style.display = 'none'; $('procNote').style.display = 'none'; v.innerHTML = emptyWorkspace();
+    if (!hole) { $('axpop').style.display = 'none'; dateNote(); $('sumbar').style.display = 'none'; $('procNote').style.display = 'none'; v.innerHTML = emptyWorkspace();
       $('pickWorkspace').onclick = () => $('workspaceFiles').click(); status(); return; }
     v.innerHTML = figure(); tightenView(); if ($('axpop').style.display === 'block') setTimeout(axPanel, 0);
     if ($('btnRanges')) $('btnRanges').onclick = applyRanges;
@@ -576,7 +576,7 @@ if (typeof document !== 'undefined') (function () {
     const ae = document.activeElement, fkey = ae && p.contains(ae) ? (ae.id ? '#' + ae.id : ae.dataset.fk ? `[data-fk="${ae.dataset.fk}"]` : '') : '';
     const S = view.scales, tm = isTime(), c = ptype === 'res' || ptype === 'xy' ? 0 : dir;
     const full = (key, kind) => { const u = S[key] && S[key][c] > 0 ? S[key][c] : null; return { u, v: u || autoFull(kind, c) }; };
-    const row = (lab, key, kind) => { const f = full(key, kind); return `<div class="axr"><span>${lab}</span><button data-st="${key}|${kind}|0" title="Zoom in">−</button><input type="text" data-fk="${key}|${kind}" value="${+(+f.v).toPrecision(4)}" class="${f.u ? '' : 'auto'}"><button data-st="${key}|${kind}|1" title="Zoom out">+</button><button data-au="${key}" class="sm" ${f.u ? '' : 'disabled'}>Auto</button></div>`; };
+    const row = (lab, key, kind) => { const f = full(key, kind); return `<div class="axr"><span>${lab}</span><button data-st="${key}|${kind}|0" title="Zoom in">−</button><input type="text" aria-label="${lab}" data-fk="${key}|${kind}" value="${+(+f.v).toPrecision(4)}" class="${f.u ? '' : 'auto'}"><button data-st="${key}|${kind}|1" title="Zoom out">+</button><button data-au="${key}" class="sm" ${f.u ? '' : 'disabled'}>Auto</button></div>`; };
     let h = `<div class="axh"><b>Axes</b> <span class="hint">${esc($('ptype').selectedOptions[0].text)}${ptype === 'res' || ptype === 'xy' || tm ? '' : ' · direction ' + 'AB'[dir]}</span><button id="axx" class="sm" title="Close">×</button></div>`;
     if (ptype === 'cd') h += row('Left (cumulative) ±mm', 'cd', 'cd') + row('Right (incremental) ±mm', 'id', 'id');
     else if (ptype === 'ap') h += row('Both plots ±mm', 'ap', 'ap');
@@ -588,9 +588,13 @@ if (typeof document !== 'undefined') (function () {
         <div class="axr"><button id="axzone" class="sm">Zoom to candidate zone</button><button id="axup" class="sm">Shift up</button><button id="axdn" class="sm">Shift down</button></div>`;
     }
     if (tm) {
-      const y = S.dty || [], x = S.dtx || [], ds = t => (t ? new Date(t).toISOString().slice(0, 10) : '');
-      if (ptype === 'dt' || ptype === 'rdt') h += `<div class="axr"><span>Displ. max / min</span><input type="text" id="aymax" placeholder="auto" value="${isFinite(y[0]) ? y[0] : ''}"><input type="text" id="aymin" placeholder="auto" value="${isFinite(y[1]) ? y[1] : ''}"></div>`;
-      h += `<div class="axr"><span>Dates from / to</span><input type="text" id="axlo" placeholder="auto" value="${ds(x[0])}"><input type="text" id="axhi" placeholder="auto" value="${ds(x[1])}"></div><div class="axr"><button id="ax1y" class="sm">Last 12 months</button><button id="axall" class="sm">All dates</button></div>`;
+      const y = S.dty || [], x = S.dtx || [], ds = t => (Number.isFinite(t) ? new Date(t).toISOString().slice(0, 10) : '');
+      if (ptype === 'dt' || ptype === 'rdt') h += `<div class="axr"><span>Max / min (mm)</span><input type="text" id="aymax" placeholder="auto" value="${isFinite(y[0]) ? y[0] : ''}"><input type="text" id="aymin" placeholder="auto" value="${isFinite(y[1]) ? y[1] : ''}"></div>`;
+      h += `<div class="axr"><span>Dates (YYYY-MM-DD)</span><input type="text" id="axlo" placeholder="auto" value="${ds(x[0])}"><input type="text" id="axhi" placeholder="auto" value="${ds(x[1])}"></div><div class="axr"><button id="ax1y" class="sm">Last 12 months</button><button id="axall" class="sm">All dates</button></div>`;
+    }
+    if (ptype !== 'xy') {
+      h += '<div id="axerror" role="alert"></div><div class="axr"><button id="axapply" class="sm">Apply limits</button><button id="axcancel" class="sm">Cancel</button></div>';
+      if (tm ? S.dty || S.dtx : view.depth) h += '<div class="hint">Manual limits may hide observations.</div>';
     }
     h += `<div class="axr"><button id="axreset" class="sm">Reset all to automatic</button><button id="axmore" class="sm">All axis options…</button></div>`;
     p.innerHTML = h; if (fkey) { const fe = p.querySelector(fkey); if (fe) fe.focus(); }
@@ -598,24 +602,72 @@ if (typeof document !== 'undefined') (function () {
     p.querySelector('#axx').onclick = () => { p.style.display = 'none'; };
     p.querySelector('.axh').onmousedown = e => { if (e.target.closest('button')) return; const r = p.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top; const mv = ev => { p.style.left = Math.max(0, ev.clientX - dx) + 'px'; p.style.top = Math.max(0, ev.clientY - dy) + 'px'; p.style.right = 'auto'; }, up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); }; document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up); };
     p.querySelectorAll('[data-st]').forEach(b => { b.onclick = () => { const [key, kind, up] = b.dataset.st.split('|'), f = full(key, kind); setFull(key, c, stepFull(f.v, up === '1')); ch(); }; });
-    p.querySelectorAll('[data-fk]').forEach(i => { i.onchange = () => { const [key] = i.dataset.fk.split('|'), v = num(i.value); if (v > 0) setFull(key, c, v); ch(); }; });
+    // Validate edited fields together without rounding untouched dates or scales.
+    const apply = p.querySelector('#axapply');
+    if (apply) {
+      const field = id => p.querySelector('#' + id);
+      const labels = {axdt:'Top depth', axdb:'Bottom depth', axlo:'From date', axhi:'Through date', aymax:'Maximum displacement', aymin:'Minimum displacement'};
+      const changed = el => el.value.trim() !== el.defaultValue;
+      const decimal = text => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ? Number(text) : NaN;
+      const date = text => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return NaN;
+        const t = Date.parse(text);
+        return Number.isFinite(t) && new Date(t).toISOString().slice(0,10) === text ? t : NaN;
+      };
+      for (const [id, label] of Object.entries(labels)) if (field(id)) field(id).setAttribute('aria-label',label);
+      for (const input of p.querySelectorAll('input[type=text]')) input.onkeydown = e => {
+        if (e.key === 'Enter') { e.preventDefault(); apply.click(); }
+      };
+      field('axcancel').onclick = () => { p.style.display = 'none'; $('btnAxes').focus(); };
+      apply.onclick = () => {
+        const updates = [];
+        const error = (el, text) => { field('axerror').textContent = text; el.focus(); };
+        for (const input of p.querySelectorAll('[data-fk]')) {
+          if (!changed(input)) continue;
+          const v = decimal(input.value.trim()), key = input.dataset.fk.split('|')[0];
+          if (!(Number.isFinite(2*v) && v > 0 && Number.isFinite(1/v))) return error(input,'Enter a positive full scale or use Auto.');
+          updates.push(() => setFull(key,c,v));
+        }
+        for (const [first,second,key,parse,msg] of [
+          ['axdt','axdb','depth',decimal,'Enter a top depth and a larger bottom depth.'],
+          ['aymin','aymax','dty',decimal,'Maximum displacement must exceed minimum.'],
+          ['axlo','axhi','dtx',date,'Enter two valid dates in increasing order (YYYY-MM-DD).']
+        ]) {
+          const a = field(first), b = field(second);
+          if (!a || (!changed(a) && !changed(b))) continue;
+          const clear = !a.value.trim() && !b.value.trim();
+          // Stored times may include seconds that the YYYY-MM-DD fields cannot display.
+          const lo = key === 'dtx' && !changed(a) && Number.isFinite(S.dtx?.[0]) ? S.dtx[0] : parse(a.value.trim());
+          const hi = key === 'dtx' && !changed(b) && Number.isFinite(S.dtx?.[1]) ? S.dtx[1] : parse(b.value.trim());
+          if (!clear && !(Number.isFinite(lo) && Number.isFinite(hi) && hi > lo && Number.isFinite(hi-lo))) return error(a,msg);
+          // Prevent runaway fixed-step depth ticks or a floating-point tick step smaller than one ULP.
+          if (!clear && key === 'depth' && (hi-lo > 200000 || Math.max(Math.abs(lo),Math.abs(hi)) > Number.MAX_SAFE_INTEGER))
+            return error(a,'Depth limits exceed the plot tick budget. Choose a smaller range.');
+          if (!clear && key === 'dty' && hi-lo <= Math.max(1e-9,32*Number.EPSILON*Math.max(Math.abs(lo),Math.abs(hi))))
+            return error(a,'Displacement limits are too close to draw. Choose a wider range.');
+          updates.push(() => {
+            if (key === 'depth') view.depth = clear ? null : [lo,hi];
+            else if (clear) delete S[key];
+            else S[key] = key === 'dty' ? [hi,lo] : [lo,hi];
+          });
+        }
+        updates.forEach(update => update());
+        field('axerror').textContent = '';
+        if (updates.length) ch();
+      };
+    }
     p.querySelectorAll('[data-au]').forEach(b => { b.onclick = () => { setFull(b.dataset.au, c, null); ch(); }; });
     const sm = p.querySelector('#axsame'); if (sm) sm.onchange = () => { axTog.same = sm.checked; };
     const depthSet = (a, b) => { view.depth = a !== null && b !== null && b > a ? [a, b] : null; ch(); };
     if (p.querySelector('#axdt')) {
-      const rd = () => depthSet(num(p.querySelector('#axdt').value), num(p.querySelector('#axdb').value));
-      p.querySelector('#axdt').onchange = rd; p.querySelector('#axdb').onchange = rd; p.querySelector('#axda').onclick = () => { view.depth = null; ch(); };
+      p.querySelector('#axda').onclick = () => { view.depth = null; ch(); };
       p.querySelector('#axzone').onclick = () => { const Sm = currentSummary(); if (!Sm || !Sm.zone) { $('status').textContent = 'No candidate movement zone detected: type a depth range instead.'; return; } const pad = Math.max(2, (Sm.zone.hi - Sm.zone.lo) * 1.5); depthSet(Math.max(0, Math.floor(Sm.zone.lo - pad)), Math.ceil(Sm.zone.hi + pad)); };
       const shift = dirn => { const pts = holePts(hole), lo = Math.min(...pts), hi = Math.max(...pts), cur = view.depth || [lo, hi], span = cur[1] - cur[0], dd = dirn * span / 2; depthSet(+(cur[0] + dd).toFixed(2), +(cur[1] + dd).toFixed(2)); };
       p.querySelector('#axup').onclick = () => shift(-1); p.querySelector('#axdn').onclick = () => shift(1);
     }
     if (tm) {
-      const dd = s => { const t = Date.parse(s); return isNaN(t) ? null : t; };
-      const rt = () => { const lo = dd(p.querySelector('#axlo').value), hi = dd(p.querySelector('#axhi').value); if (lo !== null && hi !== null && hi > lo) S.dtx = [lo, hi]; else delete S.dtx; ch(); };
-      p.querySelector('#axlo').onchange = rt; p.querySelector('#axhi').onchange = rt;
       p.querySelector('#ax1y').onclick = () => { const d = datedSorted(hole, null), t = surveyWhen(d[d.length - 1]).getTime(); S.dtx = [t - 365 * 864e5, t + 14 * 864e5]; ch(); };
       p.querySelector('#axall').onclick = () => { delete S.dtx; ch(); };
-      if (p.querySelector('#aymax')) { const ry = () => { const a = num(p.querySelector('#aymax').value), b = num(p.querySelector('#aymin').value); if (a !== null && b !== null && a > b) S.dty = [a, b]; else delete S.dty; ch(); }; p.querySelector('#aymax').onchange = ry; p.querySelector('#aymin').onchange = ry; }
     }
     p.querySelector('#axreset').onclick = () => { view.scales = {}; view.depth = null; ch(); };
     p.querySelector('#axmore').onclick = () => { p.style.display = 'none'; scalesDialog(); };

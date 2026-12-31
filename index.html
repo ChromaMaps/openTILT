@@ -574,6 +574,10 @@ body.empty-log #view {background:white;justify-content:center}
 .empty-open small {display:block;font-size:12px}
 #btnMore {margin-left:auto}
 header .tgrp {flex-wrap:wrap}
+#axpop {max-width:calc(100vw - 28px);max-height:65vh;overflow:auto}
+#axpop .axr input[type=text] {min-width:0}
+#axpop #axlo, #axpop #axhi {width:98px}
+#axerror {color:#9d3418;font-size:13px}
 </style>
 </head>
 <body>
@@ -627,18 +631,20 @@ header .tgrp {flex-wrap:wrap}
     <div id="logtabs"></div>
     <div id="holebar" style="display:none"></div>
     <div class="ptool" id="ptool">
-      <select id="ptype">
+      <select id="ptype" aria-label="Plot type">
         <option value="cd">Displacement: cumulative + incremental</option>
+        <option value="dt">Displacement vs time (DT)</option>
         <option value="paircd">Cumulative displacement · A and B</option>
         <option value="pairid">Incremental displacement · A and B</option>
-        <option value="pairap">Absolute position · A and B</option>
+        <optgroup label="More plots">
         <option value="ap">Casing profile / absolute position (AP)</option>
-        <option value="res">Resultant displacement + azimuth</option>
-        <option value="dt">Displacement vs time (DT)</option>
-        <option value="rdt">Resultant displacement vs time</option>
-        <option value="sst">Shear strain vs time (SST)</option>
+        <option value="pairap">Absolute position · A and B</option>
         <option value="rate">Rate vs time</option>
+        <option value="sst">Shear strain vs time (SST)</option>
+        <option value="res">Resultant displacement + azimuth</option>
+        <option value="rdt">Resultant displacement vs time</option>
         <option value="xy">Plan view: movement direction</option>
+        </optgroup>
       </select>
       <span class="seg" id="dirSeg"><button data-d="0" class="on">A</button><button data-d="1">B</button></span>
       <select id="rateSel" title="Rate lookback" style="display:none"><option value="prev">Rate: previous survey</option><option value="1">gTILT Classic · 24 h</option><option value="7">Rate: 7 days</option><option value="30">Rate: 30 days</option><option value="90">Rate: 90 days</option><option value="365">Rate: 365 days</option></select>
@@ -691,6 +697,6 @@ header .tgrp {flex-wrap:wrap}
 <script src="src/raw-update.js?v=p39u"></script>
 <script src="src/plots.js?v=abb67cc"></script>
 <script src="src/review.js"></script>
-<script src="src/workspace.js?v=p52"></script>
+<script src="src/workspace.js?v=p53"></script>
 </body>
 </html>
