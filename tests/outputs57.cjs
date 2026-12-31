@@ -52,6 +52,7 @@ async function run(){
     const source=fixture(),input=c.readGtl(source)
     await p.goto(pathToFileURL(path.resolve(__dirname,'../index.html')).href)
     await p.setInputFiles('#fileGtl',{name:'demo.gtl',mimeType:'text/plain',buffer:Buffer.from(source,'latin1')})
+    await p.click('#btnTools')
     await p.waitForSelector('#btnOut:enabled')
     const button=name=>p.getByRole('button',{name,exact:true}).last().click()
     const close=()=>button('Close')

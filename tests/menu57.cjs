@@ -41,6 +41,7 @@ const advanced = [
       const shot=async name=>{
         if(process.env.WORKSPACE_SHOTS) await p.screenshot({path:path.join(process.env.WORKSPACE_SHOTS,name+width+'.png')})
       }
+      await p.click('#btnTools')
       await p.click('#btnAnalyze')
       await bounds('.menu')
       assert.equal(await focus(),'Monitoring summary')

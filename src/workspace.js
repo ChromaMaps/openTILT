@@ -265,6 +265,9 @@ if (typeof document !== 'undefined') (function () {
     function hoverDraw() { if (!hole || isTime() || ptype === 'xy') return; cancelAnimationFrame(hoverRaf); hoverRaf = requestAnimationFrame(() => { try { $('view').innerHTML = figure(); tightenView(); if ($('axpop').style.display === 'block') axPanel(); } catch (e) {} }); }
     function render() {
     const v = $('view'); holebar();
+    $('btnProfile').setAttribute('aria-pressed', String(!!hole && ptype === 'cd'));
+    if (!hole) toggleTools(false);
+    $('btnDTPlot').setAttribute('aria-pressed', String(!!hole && ptype === 'dt'));
     document.body.classList.toggle('empty-log', !hole);
     $('tickCount').textContent = hole ? `${selected().length} of ${hole.surveys.length} ticked` : '';
     $('dirSeg').style.display = ptype.startsWith('pair') || ptype==='rdt' || ptype === 'res' || ptype === 'xy' ? 'none' : '';
@@ -380,7 +383,7 @@ if (typeof document !== 'undefined') (function () {
   function saveBtnLabel() { const n = dirtyLogs().length, b = $('btnSave'); b.textContent = n > 1 ? `Save ${n} changed (.zip)` : 'Save copy (.gtl)'; b.title = n > 1 ? 'Download all changed logs in one ZIP. Your original files are not touched.' : 'Download a new .gtl with your changes. Your original file is not touched.'; }
   function status() {
     saveBtnLabel();
-    ['btnAnalyze', 'btnOut', 'btnDTTable', 'btnTabulate', 'btnSave', 'btnSaveMenu', 'btnReadings'].forEach(id => { const b = $(id); if (b) b.disabled = !hole; });
+    ['btnAnalyze', 'btnOut', 'btnProfile', 'btnFigures', 'btnDTPlot', 'btnDTTable', 'btnTabulate', 'btnSave', 'btnSaveMenu', 'btnReadings'].forEach(id => { const b = $(id); if (b) b.disabled = !hole; });
     const el = $('status');
     if (hole && !prefs.ui.adv) { el.textContent = `${fileName}   |   ${hole.surveys.length} surveys in this log${atlasHolds(hole)}${dirty ? (hole.atlasMode?'   |   Save project to keep review data':'   |   UNSAVED CHANGES: use Save copy') : ''}`; $('btnSave').classList.toggle('needsave', !!dirty); return; }
     $('btnSave').classList.toggle('needsave', !!(hole && dirty));
@@ -881,7 +884,7 @@ if (typeof document !== 'undefined') (function () {
       <div class="hint">GTL copies store spiral angles. Check the apply switch separately in each program.</div>
       <hr><div class="hint">Current text in the file (subheader line ${CORR_FIELD.idx + 1}): <code>${esc(corrString(c)) || '(none)'}</code></div>`;
     D.innerHTML = h;
-    D.querySelector('#closeCorrections').onclick = () => { drawerOpen = false; drawer(); document.getElementById('btnCorrToggle').focus(); };
+    D.querySelector('#closeCorrections').onclick = () => { drawerOpen = false; drawer(); ($('extraTools').hidden ? $('btnTools') : $('btnCorrToggle')).focus(); };
     D.querySelector('#cset').onchange = e => { corrSet = hole.surveys[+e.target.value]; ghosts = []; renderList(); drawer(); };
     D.querySelector('#cprev').onclick = () => { if (idx > 0) { corrSet = hole.surveys[idx - 1]; ghosts = []; renderList(); drawer(); } };
     D.querySelector('#cnext').onclick = () => { if (idx < hole.surveys.length - 1) { corrSet = hole.surveys[idx + 1]; ghosts = []; renderList(); drawer(); } };
@@ -2211,9 +2214,60 @@ if (typeof document !== 'undefined') (function () {
     const svg=pageSvg(k,axis);
     return svg?[svg]:[];
   }
-  function reportPreview(pages) {
+  function pdfActions(build, name = () => holeName(hole), suffix = 'plots') {
+    return [
+      { label: 'Print / vector PDF…', onclick: d => { const pg=build(); if(!pg.length)return false; const w = window.open('', '_blank'); if (!w) { d.say('The pop-up was blocked. Allow pop-ups for this page, or use Download PDF.'); return false; } w.document.write(`<!doctype html><title>${esc(name())}</title><style>@page{size:letter landscape;margin:0}body{margin:0}.p{width:11in;height:8.5in;break-inside:avoid}.p+.p{break-before:page}.p svg{width:100%;height:100%;display:block}</style>${pg.map(s => `<div class="p">${s}</div>`).join('')}`); w.document.close(); setTimeout(() => w.print(), 400); return false; } },
+      { label: 'Download PDF', primary: true, onclick: async d => { const pg=build(); d.el.focus({preventScroll:true}); if(!pg.length)return false; d.say(`Building ${pg.length} page(s)…`); try { const imgs = await jpegPages(pg, d); const blob = makePdf(imgs), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name()}_${suffix}.pdf`; a.click(); d.say(`Saved ${pg.length}-page PDF.`); } catch (e) { d.say(e.message); } return false; } }
+    ];
+  }
+  function pendingRangeEdit() {
+    if (!hole || !isTime() || !$('btnRanges')) return null;
+    for (let i=0;i<3;i++) {
+      for (const [j,k] of ['a','b'].entries()) {
+        const field = $('r'+i+k);
+        if (field.value.trim() !== String(hole.ranges[i]?.[j] ?? '')) return field;
+      }
+    }
+    return null;
+  }
+  function monitoringFigures() {
+    if (!hole) return;
+    const edited = pendingRangeEdit();
+    if (edited || !hole.ranges.length) {
+      if (!edited) $('btnDTPlot').click();
+      const field = edited || $('r0a');
+      const message = edited ? 'Apply the edited depth ranges before preparing figures.' :
+        'Enter a depth range and select Apply before preparing figures.';
+      dialog('Depth ranges', message, [{label:'OK',primary:true}], {onclose:()=>field?.focus()});
+      return;
+    }
+    if (!base || !surveyWhen(base) || !selected().some(s=>s!==base) ||
+        !hole.surveys.some(s=>s!==base && surveyWhen(s) && !s.excluded)) {
+      notify('Check the baseline date, tick a comparison survey and include a dated reading for the time plot.');
+      return;
+    }
+    const axis = dir;
+    const letter = 'AB'[axis];
+    const name = holeName(hole);
+    const pages = [pageSvg('cd',axis,true),pageSvg('dt',axis)];
+    if (pages.some(p=>!p)) {notify('Both figures are required. Check the selected surveys, dates and ranges.');return;}
+    const ranges = hole.ranges.map(r=>{
+      const plotted = dtBounds(hole,r);
+      const changed = plotted.some((v,i)=>v!==r[i]);
+      return r.join('–')+' m'+(changed ? ' (plotted at '+plotted.join('–')+' m)' : '');
+    }).join(', ');
+    const warning = ambiguousDepths(hole,hole.ranges);
+    const mode = opt.native ? 'Classic comparison' : opt.corr && opt.cmp ? 'Corrected' :
+      opt.corr || opt.cmp ? 'Custom processing' : 'Raw';
+    const info = '<div id="figInfo"><strong>'+esc(name)+' · Direction '+letter+' · '+mode+'</strong><br>'+
+      '1. Cumulative and incremental · ticked surveys<br>2. Displacement vs time · all included dated surveys · '+esc(ranges)+
+      (warning ? '<br><b>'+esc(warning)+'</b>' : '')+
+      '<br>For custom pages or both directions, use Tools → Report.</div>';
+    reportPreview(pages,info,pdfActions(()=>pages,()=>name,'figures_'+letter));
+  }
+  function reportPreview(pages, info = '', actions = []) {
     let index=0;
-    const view=dialog('Print preview','<div class="quick"><button id="rp_prev">Previous</button><strong id="rp_count" aria-live="polite"></strong><button id="rp_next">Next</button><label>Go to page <input type="number" min="1" step="1" style="width:6em" id="rp_jump"></label></div><img id="rp_sheet" alt="Landscape report page" style="display:block;margin:10px auto;width:100%;max-height:67vh;object-fit:contain;border:1px solid #999">',[{label:'Back to layout'}],{wide:true});
+    const view=dialog(info ? 'Monitoring figures' : 'Print preview',info+'<div class="quick"><button id="rp_prev">Previous</button><strong id="rp_count" aria-live="polite"></strong><button id="rp_next">Next</button><label>Go to page <input type="number" min="1" step="1" style="width:6em" id="rp_jump"></label></div><img id="rp_sheet" alt="Landscape report page" style="display:block;margin:10px auto;width:100%;max-height:67vh;object-fit:contain;border:1px solid #999">',[{label:info ? 'Close' : 'Back to layout'}, ...actions],{wide:true});
     function draw(){
       view.q('#rp_count').textContent='Page '+(index+1)+' of '+pages.length;
       view.q('#rp_jump').value=index+1;
@@ -2225,8 +2279,8 @@ if (typeof document !== 'undefined') (function () {
     jump.max=pages.length;
     jump.onchange=()=>{if(jump.value && jump.validity.valid)index=jump.valueAsNumber-1;draw()};
     jump.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();jump.blur()}};
-    view.q('#rp_next').onclick=()=>{index++;draw()};
-    view.q('#rp_prev').onclick=()=>{index--;draw()};
+    view.q('#rp_next').onclick=()=>{index++;draw();if(index===pages.length-1)view.q('#rp_prev').focus()};
+    view.q('#rp_prev').onclick=()=>{index--;draw();if(index===0)view.q('#rp_next').focus()};
     draw();
   }
   function reportStyle(){
@@ -2240,14 +2294,14 @@ if (typeof document !== 'undefined') (function () {
     }
     return style;
   }
-  function pageSvg(pt, d) {
+  function pageSvg(pt, d, bothPanels = false) {
     syncSkew();
     if (pt==='rdt') return pageSvg('dt',2);
     if (pt.startsWith('pair')) {const pair=pt.slice(4),sets=selected().filter(s=>pair==='ap'||s!==base);return sets.length?profilePage({hole,base,sets,opt,col:0,kind:pair==='ap'?'ap':'cd',P:{...reportStyle(),pair},ranges:hole.ranges}):null;}
     if (pt === 'xy') { const plot = selected().filter(s => s !== base && surveyWhen(s)); if (!plot.length) return null; return xyPage({ hole, base: moveFrom && hole.surveys.includes(moveFrom) ? moveFrom : base, sets: plot.filter(s => s !== (moveFrom || base)), opt, level: moveLevel, P: reportStyle() }); }
     if (pt === 'dt' || pt === 'sst' || pt === 'rate') { const dated = hole.surveys.filter(s => surveyWhen(s) && !s.excluded); if (!hole.ranges.length || !dated.length) return null; return timePage({ hole, base, sets: dated, opt, col: d, kind: pt, ranges: hole.ranges, P: reportStyle() }); }
     const plot = selected().filter(s => pt==='ap'||s !== base); if (!plot.length) return null;
-    return profilePage({ hole, base, sets: plot, opt, col: d, kind: pt, P: reportStyle(), ghosts: [], ranges: hole.ranges, hilite: null });
+    return profilePage({ hole, base, sets: plot, opt, col: d, kind: pt, P: bothPanels ? {...reportStyle(), layout:'both'} : reportStyle(), ghosts: [], ranges: hole.ranges, hilite: null });
   }
   const svgToJpeg = (svg, scale, q = 0.93) => new Promise((res, rej) => { const img = new Image(); img.onload = () => { const c = document.createElement('canvas'); c.width = 880 * scale; c.height = 680 * scale; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); const b = atob(c.toDataURL('image/jpeg', q).split(',')[1]), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); res({ bytes: a, w: c.width, h: c.height }); }; img.onerror = () => rej(new Error('Could not draw a page')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
   /* multi-page PDFs: pages are pictures; more than 3 pages use 2x resolution and JPEG quality 0.85 (about 3-4x smaller files), shown with progress */
@@ -2354,8 +2408,7 @@ if (typeof document !== 'undefined') (function () {
     }
     const d = dialog('Export plots to PDF', body, [{ label: 'Close' },
       { label:'Preview', onclick:()=>{const pages=build();if(pages.length)reportPreview(pages);return false} },
-      { label: 'Print / vector PDF…', onclick: d => { const pg=build(); if(!pg.length)return false; const w = window.open('', '_blank'); if (!w) { d.say('The pop-up was blocked. Allow pop-ups for this page, or use Download PDF.'); return false; } w.document.write(`<!doctype html><title>${esc(holeName(hole))}</title><style>@page{size:letter landscape;margin:0}body{margin:0}.p{width:11in;height:8.5in;break-inside:avoid}.p+.p{break-before:page}.p svg{width:100%;height:100%;display:block}</style>${pg.map(s => `<div class="p">${s}</div>`).join('')}`); w.document.close(); setTimeout(() => w.print(), 400); return false; } },
-      { label: 'Download PDF', primary: true, onclick: async d => { const pg=build(); if(!pg.length)return false; d.say(`Building ${pg.length} page(s)…`); try { const imgs = await jpegPages(pg, d); const blob = makePdf(imgs), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${holeName(hole)}_plots.pdf`; a.click(); d.say(`Saved ${pg.length}-page PDF.`); } catch (e) { d.say(e.message); } return false; } }]);
+      ...pdfActions(build)]);
 
     const fillPre = sel => { const all = pdfPresetAll(); d.q('#pdf_pre').innerHTML = '<option value="">(choose a saved layout)</option>' + Object.keys(all).map(k => `<option ${k === sel ? 'selected' : ''}>${esc(k)}</option>`).join(''); };
     fillPre('');
@@ -2822,6 +2875,20 @@ if (typeof document !== 'undefined') (function () {
   const exportResultsCsv = () => { const l = selected(); if (!l.length) { notify('Tick at least one survey first.'); return; } download(holeName(hole) + '_results.csv', resultsCsv(hole, l, base, opt), 'text/csv'); };
   const exportTimeCsv = () => { if (!hole.ranges.length) { notify('Define depth ranges first (Axes / scales…).'); return; } download(holeName(hole) + '_time.csv', timeCsv(hole, hole.surveys.filter(surveyWhen), base, hole.ranges, opt), 'text/csv'); };
   $('btnReadings').onclick = () => { if (!hole) { notify('Open a log first.'); return; } readingsDialog(); };
+  function toggleTools(show) {
+    $('extraTools').hidden = !show;
+    document.body.classList.toggle('tools-open', show);
+    $('btnTools').setAttribute('aria-expanded',String(show));
+  }
+  $('btnTools').onclick = () => toggleTools($('extraTools').hidden);
+  $('btnFigures').onclick = monitoringFigures;
+  for (const [id,type] of [['btnProfile','cd'],['btnDTPlot','dt']]) {
+    $(id).onclick = () => {
+      if (!hole || ptype === type) return;
+      $('ptype').value = type;
+      $('ptype').dispatchEvent(new Event('change', { bubbles: true }));
+    };
+  }
   $('btnDTTable').onclick = () => dtTableDialog(true);
   if ($('btnTabulate')) $('btnTabulate').onclick=()=>{if(hole) isTime()?dtTableDialog():tabulateDialog()};
   $('btnOut').onclick = e => {
@@ -2904,7 +2971,23 @@ if (typeof document !== 'undefined') (function () {
   $('colorSel').onchange = e => { prefs.colorMode = e.target.value; savePrefs(); if (hole) render(); };
   $('layoutSel').onchange = e => { prefs.layout = e.target.value; savePrefs(); if (hole) render(); };
   $('symSel').onchange = e => { prefs.symbols = e.target.value; savePrefs(); symSegSync(); if (hole) render(); };
-  $('ptype').onchange = e => { ptype = e.target.value; ghosts = []; render(); };
+  $('ptype').onchange = async e => {
+    const next = e.target.value;
+    const edited = pendingRangeEdit();
+    if (edited) {
+      $('ptype').value = ptype;
+      if (next === ptype) return;
+      if (!await askConfirm('Unapplied depth ranges', 'Switching plots will discard the depth ranges you have not applied. Cancel to keep editing.', 'Discard and switch', true)) {
+        edited.focus();
+        return;
+      }
+      if (!edited.isConnected) return;
+      $('ptype').value = next;
+    }
+    ptype = next;
+    ghosts = [];
+    render();
+  };
   $('dirSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; dir = +b.dataset.d; ghosts = []; $('dirSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); render(); };
   $('btnNth').onclick = () => { if (!hole) return; const n = Math.max(1, parseInt($('nth').value, 10) || 1), last = hole.surveys.length - 1; checked = new Set(hole.surveys.filter((_, i) => i % n === 0 || i === last)); renderList(); render(); };
   $('view').addEventListener('click', e => {

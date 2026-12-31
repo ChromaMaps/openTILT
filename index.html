@@ -591,6 +591,52 @@ header .tgrp {flex-wrap:wrap}
 #axpop #axlo, #axpop #axhi {width:98px}
 #axerror {color:#9d3418;font-size:13px}
 </style>
+<style>
+@media screen {
+  body:not(.empty-log) header {padding:6px 12px; gap:6px; background:white; border-bottom:1px solid #c7d4dd}
+  header .tgrp {gap:4px}
+  header #btnDTPlot, header #btnDTTable {font-weight:600}
+  header #btnDTPlot:enabled, header #btnDTTable:enabled {color:#134c70; background:#eef6fc; border-color:#a4c3d7}
+  #ptool .seg button.on, header #btnDTPlot[aria-pressed=true]:enabled {background:#164f74; color:white; font-weight:600; box-shadow:none}
+  #ptool .seg {background:#e9eff3; border-color:#cdd9e1}
+  #ptool .seg button:not(.on) {color:#374e5f}
+  #ptool .seg button:focus-visible, header .tgrp button:focus-visible {outline:2px solid #135178; outline-offset:2px}
+  #holebar {padding:5px 12px!important; background:#f1f5f8; border-bottom:1px solid #d1dde5}
+  #holebar .hbn {font:600 17px system-ui,sans-serif}
+  #ptool {background:white; padding:5px 12px; gap:5px}
+  #ptool #ptype {min-width:0; max-width:100%; font-weight:600; color:#173c55}
+  #procNote {background:white; color:#364f60}
+  #view {background:#e7edf1}
+  #view svg {border-radius:3px}
+  header #extraTools[hidden], body.empty-log #figActions, body.empty-log #btnTools,
+  body:not(.empty-log):not(.tools-open) #btnMore,
+  body:not(.empty-log):not(.tools-open) #btnRaw {display:none!important}
+  header #extraTools {order:10; flex:1 0 100%; padding:4px 0; border-top:1px solid #dee5eb}
+  header #figActions {margin-left:auto; padding:0; border:0}
+  header #extraTools {margin:0}
+  header #btnProfile:enabled {background:#eef6fc; color:#134c70; border-color:#a4c3d7; font-weight:600}
+  header #figActions button[aria-pressed=true]:enabled, header #btnFigures:enabled {background:#164f74; color:white; border-color:#164f74}
+  header #btnFigures:enabled {background:#106556; border-color:#106556; font-weight:600}
+  header #figActions button:enabled:hover {background:#0b384f; color:white}
+  #figInfo {margin:0 0 8px; line-height:1.45; font-size:13px}
+  #figInfo strong {color:#164f74}
+  #figInfo + .quick {flex-wrap:wrap; gap:6px}
+  #figInfo ~ #rp_sheet {max-height:54vh!important}
+  @media (max-width:900px) {
+    #holebar {flex-wrap:wrap; gap:4px 8px}
+    #holebar .hbs {display:none}
+    #holebar .hbl {font-size:11px}
+    #holebar .hbk, #holebar .hbst {max-width:100%; white-space:normal; overflow-wrap:anywhere}
+  }
+  @media (max-width:480px) {header #figActions button {font-size:12px; padding-inline:5px}}
+
+  @media (max-width:480px) {
+    body:not(.empty-log) header {padding:5px 8px;gap:4px}
+    header .tgrp button {padding-inline:6px}
+    #ptool, #holebar {padding-inline:8px!important}
+  }
+}
+</style>
 </head>
 <body>
 <header>
@@ -601,7 +647,13 @@ header .tgrp {flex-wrap:wrap}
   <span style="display:none"><button id="btnOpen"></button><button id="btnImport"></button></span>
   <span class="split"><button id="btnSave" title="Download a copy of this log as a .gtl file. Your original file is never changed.">Save copy (.gtl)</button><button class="caret" id="btnSaveMenu" aria-label="More ways to save" title="More ways to save: over the original, save as, all logs, project">▾</button></span>
   
-  <span class="tgrp"><button id="btnAnalyze">Analyze ▾</button><button id="btnDTTable" disabled title="Open a log for A/B displacement and rates by depth range">DT Table</button><button id="btnTabulate" title="Survey tables and plot coordinates">Tabulate</button><button id="btnOut">Report ▾</button><button id="btnReadings" title="Readings and checksums: edit readings, swap A/B, reverse A0/A180, apply factors">Readings</button><button id="btnCorrToggle" hidden aria-controls="drawer" aria-expanded="false">Corrections</button></span>
+  <span class="tgrp" id="figActions">
+    <button id="btnProfile" disabled aria-pressed="false" title="Cumulative and incremental displacement">Profile</button>
+    <button id="btnDTPlot" disabled aria-pressed="false" title="Show displacement vs time for the selected direction">DT Plot</button><button id="btnDTTable" disabled title="Open a log for A/B displacement and rates by depth range">DT Table</button>
+    <button id="btnFigures" disabled title="Preview the profile and displacement-time pages">Figures PDF</button>
+  </span>
+  <button id="btnTools" title="Reports, readings, corrections, Raw SAAv and more" aria-expanded="false" aria-controls="extraTools btnMore btnRaw">Tools</button>
+  <span class="tgrp" id="extraTools" hidden><button id="btnAnalyze">Analyze ▾</button><button id="btnTabulate" title="Survey tables and plot coordinates">Tabulate</button><button id="btnOut">Report ▾</button><button id="btnReadings" title="Readings and checksums: edit readings, swap A/B, reverse A0/A180, apply factors">Readings</button><button id="btnCorrToggle" hidden aria-controls="drawer" aria-expanded="false">Corrections</button></span>
   <span style="display:none"><button id="btnUndo" disabled></button><button id="btnRedo" disabled></button><button id="btnRefresh"></button><button id="btnHelp"></button></span>
   <input type="file" id="workspaceFiles" multiple hidden>
   <button id="btnMore" title="Project, edit, preferences, audit and other tools">More ▾</button>
@@ -708,6 +760,6 @@ header .tgrp {flex-wrap:wrap}
 <script src="src/raw-update.js?v=p39u"></script>
 <script src="src/plots.js?v=abb67cc"></script>
 <script src="src/review.js"></script>
-<script src="src/workspace.js?v=p57"></script>
+<script src="src/workspace.js?v=figures1"></script>
 </body>
 </html>

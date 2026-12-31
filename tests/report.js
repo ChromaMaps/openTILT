@@ -29,6 +29,7 @@ async function test(){
     await p.locator('#fileGtl').setInputFiles({name:'demo.gtl',mimeType:'text/plain',buffer:Buffer.from(original,'latin1')})
     await p.locator('#btnSave:enabled').waitFor()
     const button=name=>p.getByRole('button',{name,exact:true})
+    await p.click('#btnTools')
     await p.locator('#btnOut').click()
     await p.getByText(/Plot PDF \(choose pages\)/i).first().click()
     const order=()=>p.locator('#pdf_order [data-section] span').allTextContents()

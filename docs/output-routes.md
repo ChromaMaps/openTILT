@@ -1,5 +1,11 @@
 # Tables, figures and geology
 
+Select **Profile** for the displacement plots and **DT Plot** for ordinary displacement over time. Choose A or B. **DT Table** opens the depth-range displacements and rates.
+
+**Figures PDF** previews two landscape pages for the selected direction. The first page shows cumulative displacement on the left and incremental displacement on the right for the ticked surveys, even if your screen layout shows one panel. The second page shows ordinary displacement over time for all included dated surveys. Apply depth ranges first and check the plotted depths and processing mode in the preview. Print or download the pair from this window.
+
+Open **Tools** to reveal Analyze, Tabulate, Report, Readings, Corrections, Raw SAAv and More. For a different page order, both directions or additional plots, choose **Report → Plot PDF**.
+
 Use **Tabulate** to inspect or copy values. Use **Report** to compose figures and download files. The table shortcuts under Report still open the corresponding tables.
 
 | Task | Route | Scope |

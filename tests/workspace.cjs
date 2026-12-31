@@ -77,6 +77,7 @@ async function test(){
       const classic=await table()
       await p.keyboard.press('Escape')
       await p.selectOption('#ptype','dt')
+      await click('btnTools')
       await click('btnTabulate')
       assert.equal(await table(),classic)
       await p.selectOption('#t_rate','prev')
