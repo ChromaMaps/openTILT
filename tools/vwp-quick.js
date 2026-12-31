@@ -1,6 +1,6 @@
 'use strict'
 const $=id=>document.getElementById(id),val=id=>$(id).value.trim()
-let logger=null,source='manual',csv=''
+let loaded=null,pending=null,demoMode=false,logger=null,source='manual',csv=''
 const pdfLib=async()=>{
   const url=base64=>URL.createObjectURL(new Blob([Uint8Array.fromBase64(base64)],{type:'text/javascript'}))
   const lib=await import(url('/*PDF*/'))
@@ -9,6 +9,7 @@ const pdfLib=async()=>{
 }
 let pdfEngine
 function clear(){
+  pending=null
   $('output').hidden=true
   $('status').textContent=''
   csv=''
@@ -18,15 +19,25 @@ function clear(){
   $('bar').hidden=val('barometric')!=='apply'
   $('typed').hidden=!!logger
   $('picker').hidden=!logger
+  $('evidence').hidden=!logger
   $('manual').hidden=!logger
 }
 document.addEventListener('input',e=>{
+  if(e.target.id==='data')readingFile=''
+  if(e.target.closest('#project'))return
+  if(['serial','kind','unit','a','b','c','cf','tk','k'].includes(e.target.id)){
+    source='manual'
+    if(e.target.id==='serial')loaded=null
+    $('cert').textContent='Manual or edited calibration. Review all factors.'
+  }
   if(e.target.id!=='confirm')$('confirm').checked=false
   clear()
 })
 function set(data){for(const [k,v] of Object.entries(data))$(k).value=v}
 function reset(){
+  readingFile='';loaded=null;demoMode=false;$('suggestion').textContent=''
   for(const el of document.querySelectorAll('input,select,textarea')){
+    if(el.closest('#project'))continue
     el.disabled=false
     if(el.tagName==='SELECT')el.selectedIndex=0
     else if(el.type==='checkbox')el.checked=false
@@ -41,6 +52,7 @@ function reset(){
 $('reset').onclick=reset
 $('demo').onclick=()=>{
   reset()
+  demoMode=true
   set({serial:'DEMO-01',unit:'kPa',cf:'0.12',tk:'-0.02',initial:1000,initialTempC:8,
     temperature:'apply',barometric:'apply',initialBaro:100,tipM:620,groundM:650,datum:'Local',
     data:'2026-01-01, 900, 8, 100\n2026-02-01, 890, 9, 99\n2026-03-01, 875, 8, 100'})
@@ -49,13 +61,13 @@ $('demo').onclick=()=>{
   $('confirm').checked=true
   clear()
   $('run').click()
-  document.querySelectorAll('input,select,textarea,#load,#manual').forEach(el=>el.disabled=true)
+  document.querySelectorAll('input,select,textarea,#load,#manual').forEach(el=>{if(!el.closest('#project'))el.disabled=true})
   $('cert').textContent='Synthetic example. Select Clear to start a new calculation.'
 }
 $('upload').onclick=()=>$('pdf').click()
 $('load').onclick=()=>$('file').click()
 $('manual').onclick=()=>{
-  logger=null
+  readingFile='';logger=null
   $('confirm').checked=false
   $('info').textContent='Manual observations'
   clear()
@@ -81,9 +93,11 @@ for(const id of ['pdf','file'])$(id).onchange=async()=>{
         const {serial,pressureUnit,convention,...factors}=VwpSimple.certificate(text)
         set({...factors,serial,unit:pressureUnit,kind:convention})
         source='certificate'
+        suggest({serial,pressureUnit,convention,...factors})
         msg.textContent='Extracted from '+f.name+'. Check all factors and enter site readings.'
       }finally{await task.destroy()}
     }else{
+      readingFile=f.name
       const text=(await f.text()).replace(/^\uFEFF/,'')
       if(/^"?(TOA5|Model)"?,/.test(text)){
         const file=VwpLogger.parse(text)
@@ -93,6 +107,8 @@ for(const id of ['pdf','file'])$(id).onchange=async()=>{
         $('channel').replaceChildren(new Option('Choose a channel',''))
         for(const [k,v] of channels)$('channel').add(new Option(file.info.station+' / '+file.info.logger+' / channel '+v,k))
         logger=file
+        loggerMessage=''
+        $('evidence').textContent=''
         msg.textContent=file.info.format+' • '+file.gaps.length+' sequence warnings. '+
           (file.info.clockDifferenceSeconds===undefined?'': 'Computer minus logger clock '+file.info.clockDifferenceSeconds+' s. ')+
           'Original times retained. Uses B readings only.'
@@ -118,20 +134,24 @@ function safe(v){
   if(typeof v!=='number'&&/^\s*[=+@\-\t\r]/.test(s))s="'"+s
   return '"'+s.replaceAll('"','""')+'"'
 }
+function settings(){
+    const serial=val('serial'),revision='session',convention=val('kind'),unit=convention==='rst'?'B':'LU'
+    const p={serial,id:loaded?.serial===serial?loaded.id:serial,revision,source,status:'active',pressureUnit:val('unit'),unit,convention,
+      method:val('method'),temperature:val('temperature'),barometric:val('barometric'),zeroMode:val('zeroMode'),
+      baroUnit:'kPa',k:unit==='B'?1:val('k')}
+    for(const id of ['cf','tk','a','b','c','initial','initialTempC','initialBaro','tipM','groundM','datum','kPaPerM'])p[id]=val(id)
+    requireInput(serial&&p.pressureUnit&&p.initial&&p.temperature&&p.barometric,'Enter serial, units, installation zero and both correction choices.')
+    if(p.method==='polynomial'&&p.zeroMode==='supplied')requireInput(p.c,'Enter supplied C.')
+    if(p.barometric==='omit'){p.initialBaro=loaded?.initialBaro??'';p.baroUnit=loaded?.baroUnit??''}
+    const entry=VwpImport.register([p])[0]
+    requireInput(!entry.issues.length,entry.issues.join(', '))
+    return p
+}
 $('run').onclick=()=>{
   clear()
   try{
     requireInput($('confirm').checked,'Check your inputs and tick the confirmation box.')
-    const serial=val('serial'),revision='session',convention=val('kind'),unit=convention==='rst'?'B':'LU'
-    const p={serial,id:serial,revision,source,status:'active',pressureUnit:val('unit'),unit,convention,
-      method:val('method'),temperature:val('temperature'),barometric:val('barometric'),zeroMode:'installation',
-      baroUnit:'kPa',k:unit==='B'?1:val('k')}
-    for(const id of ['cf','tk','a','b','initial','initialTempC','initialBaro','tipM','groundM','datum','kPaPerM'])p[id]=val(id)
-    requireInput(serial&&p.pressureUnit&&p.initial&&p.temperature&&p.barometric,'Enter serial, units, installation zero and both correction choices.')
-    if(p.method==='linear'){p.a='';p.b=''}else p.cf=''
-    if(p.barometric==='omit')p.initialBaro=''
-    const entry=VwpImport.register([p])[0]
-    requireInput(!entry.issues.length,entry.issues.join(', '))
+    const p=settings(),{serial,revision,unit}=p
     const barometers=rows('air').map(([time,value,...more])=>{
       requireInput(!more.length&&time.length>=16,'Use a full time for each barometer observation.')
       return {time:date(time),value:number(value),unit:'kPa',source:'external'}
@@ -215,6 +235,7 @@ $('run').onclick=()=>{
       div.append(strong);$('metrics').append(div)
     })
     csv=lines.map(row=>row.map(safe).join(',')).join('\r\n')
+    pending={p,output}
     $('output').hidden=false
     $('status').textContent=valid?'Results ready below.':'No pressure results. Check the Review column.'
     $('output').scrollIntoView({block:'nearest'})

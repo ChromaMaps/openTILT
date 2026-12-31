@@ -4,11 +4,80 @@
 <title>openTILT · Piezometer</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f2f5f4;color:#143531;font:15px/1.5 system-ui,sans-serif}main,header>div{max-width:1130px;margin:auto;padding:20px 24px}header{background:#113833;color:white}header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header b{font-size:21px;letter-spacing:-.6px}header small{color:#b7e7d2}h1{font-size:29px;letter-spacing:-1px;margin:4px 0}p{margin:6px 0 16px;color:#496460}button,.file{background:#116956;color:white;padding:10px 16px;font:600 14px system-ui;border:0;border-radius:7px;cursor:pointer}button:hover,.file:hover{background:#075343}button:disabled{opacity:.45;cursor:default}.minor{background:#dbe9e4;color:#164c40}.minor:hover{background:#cedfd9}section{padding:20px;background:white;border:1px solid #d8e2df;border-radius:12px;min-width:0}h2{font-size:18px;margin:0 0 12px}h2 b{display:inline-block;border-radius:50%;width:26px;background:#e2f3ed;color:#166d57;margin-right:9px;text-align:center;font-size:15px;line-height:26px}.grid,.pair,.trip{display:grid;gap:14px;grid-template-columns:1fr 1fr}.trip{grid-template-columns:repeat(3,1fr)}.grid{align-items:start;grid-template-columns:0.95fr 1.05fr}.pair,.trip{gap:10px;margin:10px 0}label,summary{font-weight:600;font-size:13px;display:block;min-width:0}input,select,textarea{width:100%;padding:9px;border:1px solid #b8ccc6;border-radius:6px;background:white;color:#13352e;font:inherit;margin-top:4px}input[type=checkbox]{width:auto;accent-color:#116956}textarea{font:13px/1.6 monospace;resize:vertical}summary{cursor:pointer;color:#17614f;display:list-item}details{border-top:1px solid #e0eae5;margin-top:14px;padding-top:12px}small,.hint{color:#526f67;font-size:13px;overflow-wrap:anywhere}.hint{margin:9px 0}.notice{padding:10px;background:#fff6df;color:#785216;border-radius:7px;margin:12px 0;font-size:13px}.metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:14px 0}.metrics div{background:#edf6f3;padding:12px;border-radius:8px;min-width:0}.metrics strong{display:block;font-size:22px;overflow-wrap:anywhere}#output{margin-top:14px}table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}td,th{white-space:nowrap;text-align:right;padding:8px;border-bottom:1px solid #dfe7e3}th{background:#eff5f2;position:sticky;top:0}td:first-child,th:first-child{text-align:left}.scroll{overflow:auto;max-height:340px}footer{margin-top:14px;font-size:12px;color:#516961}[hidden]{display:none!important}@media(max-width:760px){.grid{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}main{padding:12px}.trip{grid-template-columns:1fr 1fr}}@media print{header,.grid,button,.file{display:none}.scroll{overflow:visible;max-height:none}}
+
+#sheet{margin-top:20px;overflow-wrap:anywhere}
+#sheet strong{color:#115d52;font-size:12px;letter-spacing:1px}
+#sheet h2{margin:6px 0}
+#sheet p{font-size:13px;margin:4px 0}
+#sheet h3{margin:10px 0 2px;font-size:14px}
+#sheet svg{width:100%;display:block;font:12px system-ui;fill:#314842}
+#sheet .scroll{margin-top:16px}
+#sheet th[colspan]{white-space:normal}
+#sheet thead tr:nth-child(2) th{top:34px}
+@page{size:letter portrait;margin:14mm}
+@media print{
+  body:has(#sheet:not([hidden])){background:white}
+  body:has(#sheet:not([hidden])) main{margin:0;padding:0;max-width:none}
+  main:has(#sheet:not([hidden]))>:not(#project),#project:has(#sheet:not([hidden]))>:not(#sheet){display:none!important}
+  #project,#sheet{margin:0;padding:0;border:0}
+  #sheet .figurePage{break-inside:avoid}
+  #sheet .scroll{break-before:page;margin:0;overflow:visible;max-height:none}
+  #sheet th,#sheet td{position:static;font-size:10pt;padding:5px}
+  #sheet tr{break-inside:avoid}
+  #sheet thead{display:table-header-group}
+}
+#batchChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:6px;margin:12px 0;max-height:216px;overflow:auto}
+#batchChoices label{background:#edf5f1;padding:8px;overflow-wrap:anywhere;border-radius:5px}
+#batchPanel>label{margin:9px 0}
+#sheet .batchPage{padding:18px 0;border-top:1px solid #baccc8}
+#sheet .groupTable{table-layout:fixed;margin-bottom:10px}
+#sheet .groupTable :is(td,th){padding:4px 6px;font-size:12px;position:static;white-space:normal}
+#sheet .groupTable .caption{background:#e6f1ed;color:#163d33;text-align:left;font-weight:600}
+#sheet .groupTable .sub{display:block;font-weight:400;font-size:11px}
+#sheet .keyLine{display:flex;align-items:center;gap:8px;font-size:12px}
+#sheet .keyLine svg{width:44px;height:14px;flex-shrink:0}
+@media screen and (max-width:620px){#sheet .batchPage{overflow-x:auto}#sheet .groupTable{min-width:610px}}
+@media print{
+  #sheet .batchPage{padding:0;border:0;break-inside:avoid}
+  #sheet>:is(.batchPage,.figurePage):not(:first-child){break-before:page}
+  #sheet .groupTable :is(td,th){padding:3px 4px}
+  #sheet .groupTable .caption{border-top:1px solid #608278}
+  #sheet .groupTable tbody{break-inside:avoid}
+  #sheet{print-color-adjust:exact}
+}
 </style>
 <header><div><b>openTILT　⁄　VWP</b><small>Offline calculator　•　Local preview</small></div></header>
 <main>
 <div class="row"><h1>Piezometer readings</h1><div><button id="demo" class="minor">Try example</button> <button id="reset" class="minor">Clear</button></div></div>
-<p>One sensor at a time. Files stay on this device. Export results before closing.</p>
+<section id="project">
+<div class="row"><h2>Monitoring project</h2><div><button class="minor" id="openFile">Open project</button> <button id="saveFile">Save project</button></div></div>
+<input hidden type="file" id="json" accept=".json"><input type="file" hidden multiple id="xlsx" accept=".xlsx">
+<p>Start with annual workbooks or enter one instrument below. Save the private JSON file before closing. Clear resets the calculator only.</p>
+<div class="row"><button id="workbooks">Import monitoring Excel</button><button id="report" class="minor">Export comparison CSV</button></div>
+<div class="hint">Supported layouts only. Uses saved Excel values, temperature correction and no barometer. RST uses workbook C, LU uses installation zero. Verify these choices before use.</div>
+<div id="totals" class="notice"></div>
+<div class="row"><label style="flex:1;min-width:0">Instrument and calibration revision<select id="profiles"></select></label><button id="useProfile" class="minor">Load settings</button></div>
+<div id="suggestion" class="hint"></div>
+<details open><summary>Plots and monitoring report</summary>
+<div class="pair"><label>From (optional)<input type="date" id="fromDate"></label><label>Through (optional)<input type="date" id="toDate"></label></div>
+<label><input type="checkbox" checked id="includeTable"> Include all calculated readings in the printed table</label>
+<div class="row"><button id="buildSheet">Plot selected instrument</button><button class="minor" id="printSheet" disabled>Print / Save PDF</button></div>
+</details>
+<details id="batchPanel"><summary>Compare instruments and build a batch report</summary>
+<p class="hint">Choose revisions below. Dates above apply to every instrument. The report lists all selected revisions, including those with no calculated readings.</p>
+<div class="row"><button class="minor" id="allBatch">Select all</button><button class="minor" id="noneBatch">Clear selection</button><span id="batchCount"></span></div>
+<div id="batchChoices"></div>
+<label><input type="checkbox" id="commonDatum"> I verified that selected tip elevations share a vertical datum</label>
+<label><input type="checkbox" checked id="batchDetails"> Include individual plots and the reading tables selected above</label>
+<div class="row"><button id="batchRun">Build batch report</button><button class="minor" id="batchCSV" disabled>Export summary CSV</button><button class="minor" id="batchPrint" disabled>Print batch / Save PDF</button></div>
+</details>
+<div id="message" role="status"></div>
+<details><summary>Review history and differences</summary>
+<label>Show<select id="filter"><option value="mismatch">Excel differences</option><option value="held">Held readings</option><option value="missing">Unavailable comparisons</option><option value="calculated">Calculated</option><option value="reference">Pressure only</option><option value="repeat">Repeats</option></select></label>
+<div class="hint" id="shown"></div>
+<div class="scroll"><table id="review"></table></div></details>
+<div id="sheet" hidden></div>
+</section>
 <div class="grid">
 <section><h2><b>1</b>Calibration</h2>
 <button id="upload">Choose PDF and start fresh</button><input type="file" id="pdf" accept=".pdf" hidden>
@@ -16,7 +85,7 @@
 <div class="pair"><label>Sensor serial<input id="serial"></label><label>Reading convention<select id="kind"><option value="rst">RST · B units</option><option value="lu">LU · signed CF</option></select></label></div>
 <div class="pair"><label>Coefficient units<select id="unit"><option value="">Choose units</option><option>kPa</option><option>MPa</option></select></label><label>Pressure method<select id="method"><option value="linear">Linear</option><option value="polynomial">Polynomial</option></select></label></div>
 <div class="pair"><label id="linear">Linear factor CF<input id="cf"></label><label>Temperature factor Tk / CT<input id="tk"></label><label id="lu" hidden>LU multiplier K<input id="k"></label></div>
-<div id="polynomial" hidden><div class="pair"><label>Polynomial A<input id="a"></label><label>Polynomial B<input id="b"></label></div><small>C is calculated from the installation zero.</small></div>
+<div id="polynomial" hidden><div class="pair"><label>Polynomial A<input id="a"></label><label>Polynomial B<input id="b"></label></div><div class="pair"><label>Polynomial zero<select id="zeroMode"><option value="installation">From installation</option><option value="supplied">Use supplied C</option></select></label><label>Supplied C<input id="c"></label></div></div>
 <div class="pair"><label>Installation zero · B or LU<input id="initial"></label><label>Initial temperature · °C<input id="initialTempC"></label></div>
 <small>Use the site zero in the selected convention, never the shipped zero.</small>
 <div class="pair"><label>Temperature correction<select id="temperature"><option value="">Choose</option><option value="apply">Apply</option><option value="omit">Omit</option></select></label><label>Barometric correction<select id="barometric"><option value="">Choose</option><option value="apply">Apply</option><option value="omit">Omit</option></select></label></div>
@@ -32,17 +101,17 @@
 <label style="margin-top:14px">Date, reading, temperature °C, barometer kPa<textarea rows="5" spellcheck="false" id="data" placeholder="2026-06-01, 9120, 7.2, 98.4&#10;2026-07-01, 9108, 7.4, 98.7"></textarea></label>
 <small>Use YYYY-MM-DD with optional HH:MM:SS. Leave unused columns blank. Omit the header.</small></div>
 <label id="picker" hidden>Logger channel<select id="channel"></select></label>
-<details id="history"><summary>Optional time series</summary>
+<div id="evidence" class="hint"></div><details id="history"><summary>Optional time series</summary>
 <label>Atmospheric pressure · exact timestamp, kPa<textarea id="air" rows="2" placeholder="2026-06-01 12:00:00, 98.4"></textarea></label>
 <label>Ground survey · effective date, elevation m<textarea id="surface" rows="2" placeholder="2026-06-01, 650"></textarea></label>
 <label>Ru research · effective date, total vertical stress kPa<textarea id="stress" rows="2" placeholder="2026-06-01, 300"></textarea></label>
 <small>Each survey or stress applies from its date until replaced. Ru uses pore pressure divided by supplied total vertical stress at the tip. No inferred stress or interpolation.</small></details>
 <div class="notice">Confirm the sensor, signed coefficients, site zero, units and correction choices. For logger data, also confirm the channel and time basis.</div>
 <label><input id="confirm" type="checkbox"> I checked the calibration and reading source</label>
-<button id="run" style="margin-top:16px;width:100%">Calculate results</button>
+<button id="remember" class="minor">Save instrument to project</button><button id="run" style="margin-top:16px;width:100%">Calculate results</button>
 <div id="status" role="alert" class="hint"></div>
 </section></div>
-<section id="output" hidden><div class="row"><h2>Results</h2><button id="save">Export CSV</button></div><div id="summary"></div><div class="metrics" id="metrics"></div><div class="scroll"><table id="table"></table></div></section>
+<section id="output" hidden><div class="row"><h2>Results</h2><button id="append">Add results to project</button><button id="save">Export CSV</button></div><div id="summary"></div><div class="metrics" id="metrics"></div><div class="scroll"><table id="table"></table></div></section>
 <footer>Review preview only. Check calculations against the instrument certificate and field records before reporting. Held rows stay in the CSV.</footer>
 </main>
 <script>/*MODULES*/</script>

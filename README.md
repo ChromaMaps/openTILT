@@ -4,13 +4,15 @@
 
 An offline desktop browser workspace for slope inclinometers (SI), ShapeArray (SAAV) and vibrating wire piezometers (VWP).
 
-**Development status** — SI and SAAV preview. VWP is available as a [separate calculator preview](https://chromamaps.github.io/openTILT/openTILT-VWP.html). Multi-source reconciliation is still in development. No validated engineering release is available.
+**Development status** — SI and SAAV preview. VWP is available as a [separate monitoring preview](https://chromamaps.github.io/openTILT/openTILT-VWP.html). Multi-source reconciliation is still in development. No validated engineering release is available.
 
 ## VWP calculator
 
 Open [openTILT-VWP.html](openTILT-VWP.html) in current Chrome or Edge and choose **Try example**. For offline use, extract the repository ZIP and open the same file from disk. The calculator includes PDF.js 5.6.205 and its license. No server or installation is required.
 
-Use one instrument at a time. Choose a readable single-page calibration PDF or enter its factors manually. Confirm the serial, units, channel, installation zero and correction choices before calculation. Image-only scans require manual entry. Export CSV before closing. Review all held rows. Field logger assignments and site-specific stress assumptions require independent verification.
+Calculate one instrument at a time. Choose a readable single-page calibration PDF or enter its factors manually. Confirm the serial, units, channel, installation zero and correction choices before calculation. Image-only scans require manual entry. Save the project JSON before closing to keep settings and history. Review all held rows. Field logger assignments and site-specific stress assumptions require independent verification.
+
+For multiple instruments, import supported annual workbooks or add calculated results to a monitoring project. Select **Compare instruments and build a batch report** to review trends, export a summary CSV or print a PDF. Held, repeated and pressure-only rows are excluded from calculated summaries. See [monitoring workflows and limits](docs/vwp-monitoring.md).
 
 See [logger inputs](docs/vwp-loggers.md), [calculation limits](docs/vwp-calculations.md) and the [barometric correction audit](docs/vwp-barometric-audit.md). To rebuild with pdfjs-dist@5.6.205 available to Node, run `node tools/build-vwp.cjs` from the repository root.
 
