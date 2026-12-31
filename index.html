@@ -565,7 +565,16 @@ aside.left .pnl { border-color:var(--tb-border); box-shadow:none; }
 :root { --accent:var(--tb-primary); }
 
 </style>
-<style>#rawReview{width:min(1180px,97vw);height:94vh;max-width:97vw;max-height:96vh;padding:0;border:0;border-radius:12px;background:#f1f5f6;color:#153f50}#rawReview[open]{display:flex;flex-direction:column}#rawReview::backdrop{background:#102e4188}</style>
+<style>#rawReview{width:min(1180px,97vw);height:94vh;max-width:97vw;max-height:96vh;padding:0;border:0;border-radius:12px;background:#f1f5f6;color:#153f50}#rawReview[open]{display:flex;flex-direction:column}#rawReview::backdrop{background:#102e4188}
+/* Keep the empty canvas independent of the saved panel layout. */
+body.empty-log main > aside, body.empty-log #btnSide, body.empty-log #ptool {display:none!important}
+body.empty-log #view {background:white;justify-content:center}
+.empty-open {text-align:center;max-width:36em;padding:1rem;color:var(--muted);line-height:1.6}
+.empty-open p {margin:.55rem 0;font-size:14px}
+.empty-open small {display:block;font-size:12px}
+#btnMore {margin-left:auto}
+header .tgrp {flex-wrap:wrap}
+</style>
 </head>
 <body>
 <header>
@@ -576,9 +585,9 @@ aside.left .pnl { border-color:var(--tb-border); box-shadow:none; }
   <span style="display:none"><button id="btnOpen"></button><button id="btnImport"></button></span>
   <span class="split"><button id="btnSave" title="Download a copy of this log as a .gtl file. Your original file is never changed.">Save copy (.gtl)</button><button class="caret" id="btnSaveMenu" aria-label="More ways to save" title="More ways to save: over the original, save as, all logs, project">▾</button></span>
   
-  <span class="tgrp"><button id="btnAnalyze">Analyze ▾</button><button id="btnTabulate" title="Survey tables and plot coordinates">Tabulate</button><button id="btnOut">Report ▾</button><button id="btnReadings" title="Readings and checksums: edit readings, swap A/B, reverse A0/A180, apply factors">Readings</button></span>
+  <span class="tgrp"><button id="btnAnalyze">Analyze ▾</button><button id="btnDTTable" disabled title="Open a log for A/B displacement and rates by depth range">DT Table</button><button id="btnTabulate" title="Survey tables and plot coordinates">Tabulate</button><button id="btnOut">Report ▾</button><button id="btnReadings" title="Readings and checksums: edit readings, swap A/B, reverse A0/A180, apply factors">Readings</button></span>
   <span style="display:none"><button id="btnUndo" disabled></button><button id="btnRedo" disabled></button><button id="btnRefresh"></button><button id="btnHelp"></button></span>
-  <span class="tgrp tgrp-r"><button id="btnPal" title="Search every command (Ctrl+K)">🔍 Search</button><button id="btnTheme" title="Night mode on/off" aria-label="Night mode">☾</button></span>
+  <input type="file" id="workspaceFiles" multiple hidden>
   <button id="btnMore" title="Project, edit, preferences, audit and other tools">More ▾</button>
   <input type="file" id="fileGtl" multiple hidden>
   <input type="file" id="fileComb" accept=".gtl" hidden>
@@ -682,6 +691,6 @@ aside.left .pnl { border-color:var(--tb-border); box-shadow:none; }
 <script src="src/raw-update.js?v=p39u"></script>
 <script src="src/plots.js?v=abb67cc"></script>
 <script src="src/review.js"></script>
-<script src="src/workspace.js?v=p39u"></script>
+<script src="src/workspace.js?v=p52"></script>
 </body>
 </html>

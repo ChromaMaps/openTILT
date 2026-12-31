@@ -233,6 +233,7 @@ if (typeof document !== 'undefined') (function () {
     function hoverDraw() { if (!hole || isTime() || ptype === 'xy') return; cancelAnimationFrame(hoverRaf); hoverRaf = requestAnimationFrame(() => { try { $('view').innerHTML = figure(); tightenView(); if ($('axpop').style.display === 'block') axPanel(); } catch (e) {} }); }
     function render() {
     const v = $('view'); holebar();
+    document.body.classList.toggle('empty-log', !hole);
     $('tickCount').textContent = hole ? `${selected().length} of ${hole.surveys.length} ticked` : '';
     $('dirSeg').style.display = ptype.startsWith('pair') || ptype==='rdt' || ptype === 'res' || ptype === 'xy' ? 'none' : '';
     $('timeMonoWrap').style.display = isTime() ? 'inline-flex' : 'none'; $('timeMono').checked = !!prefs.timeMono;
@@ -245,7 +246,8 @@ if (typeof document !== 'undefined') (function () {
       const pTip = opt.native?'Native comparison uses zero shift and rotation, Classic accumulation and latest-increment timing. Stored calibration and depth corrections are ignored.': ['ap','pairap'].includes(ptype) ? 'Absolute position excludes calibration and depth adjustment. Stored marks indicate available corrections.' : rawMode ? 'Raw view: stored corrections are temporarily ignored (they are not deleted). Click to switch to the Corrected view.' : opt.corr && opt.cmp ? (nc ? nc + ' plotted survey(s) have stored corrections applied (bias, rotation, calibration, depth). Click to switch to the Raw view.' : 'No plotted survey has stored corrections, so this equals the Raw view. Click to switch to the Raw view.') : 'Custom processing set in the Corrections panel.';
       pn.innerHTML = `<a href="#" data-cx="base" title="Change the baseline survey">Baseline: ${base && surveyWhen(base) ? esc(dFmt(surveyWhen(base))) : 'n/a'}</a><span class="sep">|</span><a href="#" data-cx="proc" title="${esc(pTip)}">${ex.rotationMode === 'rst' ? 'RST angles' : ex.rotationMode === 'absolute' ? 'Compass' : 'gTILT Classic'} · ${pv}${!rawMode && nc ? ` (${nc} stored)` : ''}</a><span class="sep">|</span><a href="#" data-cx="az" title="Direction of the A groove. Click to change.">${azIsSet(ex) ? 'A0 azimuth: ' + d3(ex.az0) : 'A0 azimuth not set'}</a>${sk ? `<span class="sep">|</span><a href="#" data-cx="az" title="The A and B axes are rotated to this direction. Click to change.">Plot A: ${d3(ex.skew)}</a>` : ''}${(() => { const st = ex.strat || {}, nl = (st.layers || []).length, nm = (st.marks || []).length; const t = nl || nm ? (prefs.showGeo === false ? 'Geology hidden' : `Geology: ${nl} layer${nl === 1 ? '' : 's'}${nm ? `, ${nm} marker${nm === 1 ? '' : 's'}` : ''}`) : gdrawShown(hole).length ? 'gTILT drawings ('+gdrawShown(hole).length+')' : 'Add geology'; return `<span class="sep">|</span><a href="#" data-cx="geo" title="Geology / stratigraphy layers and markers for this hole. Click to edit.">${t}</a>`; })()}`; }
     document.body.classList.toggle('nolog', !hole);
-    if (!hole) { dateNote(); $('sumbar').style.display = 'none'; $('procNote').style.display = 'none'; v.innerHTML = welcomeHtml(); wireWelcome(); status(); return; }
+    if (!hole) { dateNote(); $('sumbar').style.display = 'none'; $('procNote').style.display = 'none'; v.innerHTML = emptyWorkspace();
+      $('pickWorkspace').onclick = () => $('workspaceFiles').click(); status(); return; }
     v.innerHTML = figure(); tightenView(); if ($('axpop').style.display === 'block') setTimeout(axPanel, 0);
     if ($('btnRanges')) $('btnRanges').onclick = applyRanges;
     dateNote();
@@ -345,7 +347,7 @@ if (typeof document !== 'undefined') (function () {
   function saveBtnLabel() { const n = dirtyLogs().length, b = $('btnSave'); b.textContent = n > 1 ? `Save ${n} changed (.zip)` : 'Save copy (.gtl)'; b.title = n > 1 ? 'Download all changed logs in one ZIP. Your original files are not touched.' : 'Download a new .gtl with your changes. Your original file is not touched.'; }
   function status() {
     saveBtnLabel();
-    ['btnAnalyze', 'btnOut', 'btnTabulate', 'btnSave', 'btnSaveMenu', 'btnReadings'].forEach(id => { const b = $(id); if (b) b.disabled = !hole; });
+    ['btnAnalyze', 'btnOut', 'btnDTTable', 'btnTabulate', 'btnSave', 'btnSaveMenu', 'btnReadings'].forEach(id => { const b = $(id); if (b) b.disabled = !hole; });
     const el = $('status');
     if (hole && !prefs.ui.adv) { el.textContent = `${fileName}   |   ${hole.surveys.length} surveys in this log${atlasHolds(hole)}${dirty ? (hole.atlasMode?'   |   Save project to keep review data':'   |   UNSAVED CHANGES: use Save copy') : ''}`; $('btnSave').classList.toggle('needsave', !!dirty); return; }
     $('btnSave').classList.toggle('needsave', !!(hole && dirty));
@@ -536,14 +538,15 @@ if (typeof document !== 'undefined') (function () {
     ov.addEventListener('mousedown', e => { if (e.target === ov && o.outside !== false) { /* keep open: avoid losing edits */ } });
     dlg.focus(); return d;
   }
+  const menuLabel = text => String(text).replace(/(?:…|\.{3})$/, '');
   function menu(btn, items) {
     document.querySelectorAll('.menu').forEach(m => m.remove());
     const m = document.createElement('div'); m.className = 'menu'; const r = btn.getBoundingClientRect(); m.style.left = r.left + 'px'; m.style.top = r.bottom + 4 + 'px';
-    for (const it of items) { if (!it) continue; const d = document.createElement('div'); if (!Array.isArray(it)) { d.className = 'mh'; d.textContent = it.h; m.appendChild(d); continue; } d.textContent = it[0]; if (it[2] === 'danger') d.className = 'danger';
+    for (const it of items) { if (!it) continue; const d = document.createElement('div'); if (!Array.isArray(it)) { d.className = 'mh'; d.textContent = it.h; m.appendChild(d); continue; } d.textContent = menuLabel(it[0]); if (it[2] === 'danger') d.className = 'danger';
       if (Array.isArray(it[1])) { /* submenu: opens beside the item, the parent stays open */
-        d.className = 'hassub'; d.textContent = it[0] + '  ▸'; const sub = it[1];
+        d.className = 'hassub'; d.textContent = menuLabel(it[0]) + '  ▸'; const sub = it[1];
         const open = ev => { if (ev) ev.stopPropagation(); m.querySelectorAll('.hassub').forEach(x => x.classList.remove('on')); d.classList.add('on'); document.querySelectorAll('.menu.sub').forEach(x => x.remove()); const sm = document.createElement('div'); sm.className = 'menu sub'; const rr = d.getBoundingClientRect();
-          for (const s2 of sub) { if (!s2) continue; const e2 = document.createElement('div'); if (!Array.isArray(s2)) { e2.className = 'mh'; e2.textContent = s2.h; sm.appendChild(e2); continue; } e2.textContent = s2[0]; e2.onclick = () => { m.remove(); sm.remove(); s2[1](); }; sm.appendChild(e2); }
+          for (const s2 of sub) { if (!s2) continue; const e2 = document.createElement('div'); if (!Array.isArray(s2)) { e2.className = 'mh'; e2.textContent = s2.h; sm.appendChild(e2); continue; } e2.textContent = menuLabel(s2[0]); e2.onclick = () => { m.remove(); sm.remove(); s2[1](); }; sm.appendChild(e2); }
           document.body.appendChild(sm); const w = sm.offsetWidth, x = rr.right + w + 4 > innerWidth ? rr.left - w - 2 : rr.right + 2; sm.style.left = Math.max(4, x) + 'px'; sm.style.top = Math.max(4, Math.min(rr.top - 4, innerHeight - sm.offsetHeight - 8)) + 'px';
           setTimeout(() => document.addEventListener('click', function f2() { sm.remove(); document.removeEventListener('click', f2); }), 0); };
         d.onclick = open; d.onmouseenter = () => { clearTimeout(d.t); d.t = setTimeout(() => { if (!d.classList.contains('on')) open(); }, 250); }; m.appendChild(d); continue;
@@ -617,12 +620,15 @@ if (typeof document !== 'undefined') (function () {
     p.querySelector('#axreset').onclick = () => { view.scales = {}; view.depth = null; ch(); };
     p.querySelector('#axmore').onclick = () => { p.style.display = 'none'; scalesDialog(); };
   }
-  function scalesDialog(focus) {
+  function scalesDialog(focus, afterRanges) {
     if (!hole) return;
     const S = view.scales, fs = hole.fileScales, v = (a, i) => (S[a] && S[a][i] > 0 ? S[a][i] : '');
     const dts = S.dty || [], dtx = S.dtx || [], dp = view.depth || [], dstr = t => (t ? new Date(t).toISOString().slice(0, 10) : '');
     const rs = hole.ranges;
-    const body = `<div class="info">Full scale is the plot limit on each side of zero (so 0 stays centred). Leave a box blank for automatic scaling. You can also click any axis on a plot to open this window.</div>
+    const rangesGrid = `<div class="grid2" style="margin:8px 0"><b>DT depth ranges (m)</b><b>Top</b><b>Bottom</b>
+      ${[0, 1, 2].map(i => `<span>Range ${i + 1}</span><input type="text" aria-label="Range ${i + 1} top" data-k="r${i}a" value="${rs[i] ? rs[i][0] : ''}"><input type="text" aria-label="Range ${i + 1} bottom" data-k="r${i}b" value="${rs[i] ? rs[i][1] : ''}">`).join('')}
+    </div>`;
+    const body = afterRanges ? rangesGrid + '<div class="hint">Enter at least one range. Ranges become part of the log when saved.</div>' : `<div class="info">Full scale is the plot limit on each side of zero (so 0 stays centred). Leave a box blank for automatic scaling. You can also click any axis on a plot to open this window.</div>
     <div class="grid2" style="margin:8px 0"><b></b><b>Direction A</b><b>Direction B</b>
       <span>Cumulative displacement ± (mm)</span><input type="text" data-k="cd0" value="${v('cd', 0)}"><input type="text" data-k="cd1" value="${v('cd', 1)}">
       <span>Incremental displacement ± (mm)</span><input type="text" data-k="id0" value="${v('id', 0)}"><input type="text" data-k="id1" value="${v('id', 1)}">
@@ -635,30 +641,35 @@ if (typeof document !== 'undefined') (function () {
       <span>Displacement axis (mm)</span><input type="text" data-k="ymax" value="${isFinite(dts[0]) ? dts[0] : ''}"><input type="text" data-k="ymin" value="${isFinite(dts[1]) ? dts[1] : ''}">
       <span>Date range (YYYY-MM-DD)</span><input type="text" data-k="xlo" value="${dstr(dtx[0])}"><input type="text" data-k="xhi" value="${dstr(dtx[1])}">
     </div>
-    <div class="grid2" style="margin:8px 0"><b>DT depth ranges (m)</b><b>Top</b><b>Bottom</b>
-      ${[0, 1, 2].map(i => `<span>Range ${i + 1}</span><input type="text" data-k="r${i}a" value="${rs[i] ? rs[i][0] : ''}"><input type="text" data-k="r${i}b" value="${rs[i] ? rs[i][1] : ''}">`).join('')}
-    </div>
+    ${rangesGrid}
     <div class="hint">These scales (and the DT depth ranges) are written into the .gtl when you save, in the same place GTILT keeps them, so GTILT shows the same plots. The depth axis and date range are not stored in a .gtl.</div>`;
-    const d = dialog('Axes / scales', body, [
+    const d = dialog(afterRanges ? 'Define DT depth ranges' : 'Axes / scales', body, [
+      ...(afterRanges ? [] : [
       { label: 'Use values from file', onclick: d => { if (fs) { const set = (k, x) => { d.q(`[data-k=${k}]`).value = x; }; set('cd0', fs.cd[0]); set('cd1', fs.cd[1]); set('id0', fs.id[0]); set('id1', fs.id[1]); set('ap0', fs.ap[0]); set('ap1', fs.ap[1]); set('ymax', fs.dty[0]); set('ymin', fs.dty[1]); } else d.say('This file has no readable scale values.'); return false; } },
       { label: 'All automatic', onclick: d => { d.qa('input[type=text]').forEach(i => { if (!/^r\d/.test(i.dataset.k)) i.value = ''; }); return false; } },
+      ]),
       { label: 'Cancel' },
       { label: 'Apply', primary: true, onclick: d => {
         const g = k => num(d.q(`[data-k=${k}]`).value), pair = (a, b) => (g(a) > 0 || g(b) > 0 ? [g(a) > 0 ? g(a) : 0, g(b) > 0 ? g(b) : 0] : null);
-        for (const k of ['cd0', 'cd1', 'id0', 'id1', 'ap0', 'ap1']) { const t = d.q(`[data-k=${k}]`).value.trim(); if (t && !(num(t) > 0)) { d.say('Full scales must be positive numbers.'); return false; } }
         const nr = []; for (let i = 0; i < 3; i++) { const a = g('r' + i + 'a'), b = g('r' + i + 'b'); if (a === null && b === null) continue; if (a === null || b === null || b <= a) { d.say('Each DT range needs a top and a larger bottom depth.'); return false; } nr.push([a, b]); }
-        const ymax = g('ymax'), ymin = g('ymin'); if ((ymax === null) !== (ymin === null) || (ymax !== null && ymax <= ymin)) { d.say('Give both a maximum and a smaller minimum for the displacement axis, or leave both blank.'); return false; }
-        const dtop = g('dtop'), dbot = g('dbot'); if ((dtop === null) !== (dbot === null) || (dtop !== null && dbot <= dtop)) { d.say('Give both a top and a larger bottom depth, or leave both blank.'); return false; }
-        const dd = s => { const t = Date.parse(s); return isNaN(t) ? null : t; }, xlo = dd(d.q('[data-k=xlo]').value), xhi = dd(d.q('[data-k=xhi]').value);
-        if ((xlo === null) !== (xhi === null) || (xlo !== null && xhi <= xlo)) { d.say('Give both dates (earlier, later) or leave both blank.'); return false; }
-        view.scales = { cd: [g('cd0') > 0 ? g('cd0') : null, g('cd1') > 0 ? g('cd1') : null], id: [g('id0') > 0 ? g('id0') : null, g('id1') > 0 ? g('id1') : null], ap: [g('ap0') > 0 ? g('ap0') : null, g('ap1') > 0 ? g('ap1') : null], dty: ymax !== null ? [ymax, ymin] : null, dtx: xlo !== null ? [xlo, xhi] : null };
-        view.depth = dtop !== null ? [dtop, dbot] : null;
+        if (afterRanges && !nr.length) { d.say('Define at least one depth range for the DT table.'); return false; }
+        if (!afterRanges) {
+          for (const k of ['cd0', 'cd1', 'id0', 'id1', 'ap0', 'ap1']) { const t = d.q(`[data-k=${k}]`).value.trim(); if (t && !(num(t) > 0)) { d.say('Full scales must be positive numbers.'); return false; } }
+          const ymax = g('ymax'), ymin = g('ymin'); if ((ymax === null) !== (ymin === null) || (ymax !== null && ymax <= ymin)) { d.say('Give both a maximum and a smaller minimum for the displacement axis, or leave both blank.'); return false; }
+          const dtop = g('dtop'), dbot = g('dbot'); if ((dtop === null) !== (dbot === null) || (dtop !== null && dbot <= dtop)) { d.say('Give both a top and a larger bottom depth, or leave both blank.'); return false; }
+          const dd = s => { const t = Date.parse(s); return isNaN(t) ? null : t; }, xlo = dd(d.q('[data-k=xlo]').value), xhi = dd(d.q('[data-k=xhi]').value);
+          if ((xlo === null) !== (xhi === null) || (xlo !== null && xhi <= xlo)) { d.say('Give both dates (earlier, later) or leave both blank.'); return false; }
+          view.scales = { cd: [g('cd0') > 0 ? g('cd0') : null, g('cd1') > 0 ? g('cd1') : null], id: [g('id0') > 0 ? g('id0') : null, g('id1') > 0 ? g('id1') : null], ap: [g('ap0') > 0 ? g('ap0') : null, g('ap1') > 0 ? g('ap1') : null], dty: ymax !== null ? [ymax, ymin] : null, dtx: xlo !== null ? [xlo, xhi] : null };
+          view.depth = dtop !== null ? [dtop, dbot] : null;
+        }
         const rchanged = JSON.stringify(nr) !== JSON.stringify(hole.ranges);
         if (rchanged) { const warning=ambiguousDepths(hole,nr); if(warning)notify(warning); hole.ranges = nr; hole.rangesDirty = true; dirty = true; }
         dirty = true; ver++; record(); renderTabs();
-        render(); return true;
+        render();
+        if (afterRanges) queueMicrotask(afterRanges);
+        return true;
       } }]);
-    if (focus) { const m = { cd0: 'cd0', cd1: 'cd1', id0: 'id0', id1: 'id1', ap0: 'ap0', ap1: 'ap1', depth: 'dtop', dty: 'ymax', dtx: 'xlo' }[focus]; const el = m && d.q(`[data-k=${m}]`); if (el) { el.focus(); el.select(); } }
+    if (focus) { const m = { ranges: 'r0a', cd0: 'cd0', cd1: 'cd1', id0: 'id0', id1: 'id1', ap0: 'ap0', ap1: 'ap1', depth: 'dtop', dty: 'ymax', dtx: 'xlo' }[focus]; const el = m && d.q(`[data-k=${m}]`); if (el) { el.focus(); el.select(); } }
   }
 
   /* ---------- corrections drawer ---------- */
@@ -1238,11 +1249,8 @@ if (typeof document !== 'undefined') (function () {
     } }]);
   }
   /* ---------- night mode: Follow system / Light / Dark ---------- */
-  const sysDark = () => !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
-  function applyTheme() { const m = prefs.theme || 'light', dk = m === 'dark' || (m === 'auto' && sysDark()); if (dk) document.documentElement.setAttribute('data-dark', '1'); else document.documentElement.removeAttribute('data-dark'); const b = $('btnTheme'); if (b) { b.textContent = dk ? '☀' : '☾'; b.title = dk ? 'Switch to the light screen' : 'Switch to the dark screen'; } }
-  function setTheme(m) { prefs.theme = m; savePrefs0(); applyTheme(); }
-  try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) {}
-  applyTheme();
+  // Leave saved theme preferences intact while this workspace uses day mode.
+  document.documentElement.removeAttribute('data-dark');
   /* ---------- instrument settings (per hole): kept out of the main screen ---------- */
   function instrumentDialog() {
     if (!hole) { notify('Open a log first.'); return; }
@@ -1321,14 +1329,13 @@ if (typeof document !== 'undefined') (function () {
       <span>Show elevation instead of depth</span><span><input type="checkbox" id="p_el" ${prefs.elev ? 'checked' : ''}> (needs the reference elevation in Main header)</span>
       <span>QA/QC messages</span><select id="p_qa"><option value="off">Hidden</option><option value="alert">Alerts only (recommended)</option><option value="full">Full (dots and review buttons everywhere)</option></select>
       <span>Advanced controls</span><label><input type="checkbox" id="p_adv"> Show advanced controls (every-nth selection, PDF layout saving, colour editor, plot right-click menu)</label>
-      <span>Screen</span><select id="p_th"><option value="auto">Follow my computer</option><option value="light">Light</option><option value="dark">Dark (night mode)</option></select>
       <span>Rate units</span><select id="p_ru"><option value="day">mm/day</option><option value="yr">mm/year</option></select>
       <span>Corrections stored in subheader line</span><input type="text" id="p_cf" value="${prefs.corrField}">
       </div><div class="hint" style="margin-top:6px">The subheader line for corrections is an assumption (line 4). Change it only if you find GTILT keeps them elsewhere; the setting does not alter existing files by itself.</div>`, [{ label: 'Cancel' }, { label: 'OK', primary: true, onclick: dd => {
-      prefs.company = dd.q('#p_co').value; prefs.path = dd.q('#p_path').value; prefs.lw = Math.min(4, Math.max(0.3, num(dd.q('#p_lw').value) || 1)); prefs.elev = dd.q('#p_el').checked; prefs.rateUnit = dd.q('#p_ru').value; setTheme(dd.q('#p_th').value); if (dd.q('#p_adv').checked !== !!prefs.ui.adv) { prefs.ui.adv = dd.q('#p_adv').checked; uiSave(); uiApply(); } { const qv = dd.q('#p_qa').value; if (qv !== qaMode()) { prefs.qaMode = qv; uiSave(); uiApply(); sumCache = null; renderList(); } }  
+      prefs.company = dd.q('#p_co').value; prefs.path = dd.q('#p_path').value; prefs.lw = Math.min(4, Math.max(0.3, num(dd.q('#p_lw').value) || 1)); prefs.elev = dd.q('#p_el').checked; prefs.rateUnit = dd.q('#p_ru').value; savePrefs0(); if (dd.q('#p_adv').checked !== !!prefs.ui.adv) { prefs.ui.adv = dd.q('#p_adv').checked; uiSave(); uiApply(); } { const qv = dd.q('#p_qa').value; if (qv !== qaMode()) { prefs.qaMode = qv; uiSave(); uiApply(); sumCache = null; renderList(); } }
       prefs.corrField = Math.min(14, Math.max(1, parseInt(dd.q('#p_cf').value, 10) || 4)); CORR_FIELD.idx = prefs.corrField - 1; savePrefs(); render();
     } }]);
-    d.q('#p_ru').value = prefs.rateUnit; d.q('#p_th').value = prefs.theme || 'light'; d.q('#p_adv').checked = !!prefs.ui.adv; d.q('#p_qa').value = qaMode();
+    d.q('#p_ru').value = prefs.rateUnit; d.q('#p_adv').checked = !!prefs.ui.adv; d.q('#p_qa').value = qaMode();
   }
 
   /* ---------- actions ---------- */
@@ -1436,10 +1443,14 @@ if (typeof document !== 'undefined') (function () {
     d.q('#tab_kind').value=mode;d.q('#tab_kind').onchange=d.q('#tab_sets').onchange=draw;
     d.q('#tab_dt').onclick=()=>{d.close();dtTableDialog()};draw();
   }
-  function dtTableDialog() {
+  function dtTableDialog(ordinary = false) {
     if (!hole) return;
+    if (ordinary && !hole.ranges.length) {
+      scalesDialog('ranges', () => dtTableDialog(true));
+      return;
+    }
     if (!hole.ranges.length) { notify('Define at least one depth range first (Plot settings → Axes / scales, or Add as DT range in the monitoring summary).'); return; }
-    const o = { rate: prefs.rateDays === 'prev' ? 'prev' : String(24 * (+prefs.rateDays || 1)), unit: prefs.rateUnit === 'yr' ? 'yr' : 'day', res: ptype==="rdt", all: true, dec: 2 };
+    const o = { rate: prefs.rateDays === 'prev' ? 'prev' : String(24 * (+prefs.rateDays || 1)), unit: prefs.rateUnit === 'yr' ? 'yr' : 'day', res: !ordinary && ptype==="rdt", all: true, dec: 2 };
     const body = `<div class="quick" style="gap:14px;flex-wrap:wrap"><label>Surveys <select id="t_all"><option value="1">All dated surveys</option><option value="0">Ticked surveys only</option></select></label>
       ${atlas500(hole)?'<label>DT clock <select id="t_clock"><option value="classic">gTILT Classic (estimated)</option><option value="source">Source precision</option></select></label>':''}
       <label>Rate <select id="t_rate"><option value="24">gTILT Classic · 24-hour lookback</option><option value="prev">Latest increment</option><option value="168">7-day lookback</option><option value="720">30-day lookback</option><option value="2160">90-day lookback</option><option value="8760">365-day lookback</option></select></label>
@@ -2542,6 +2553,7 @@ if (typeof document !== 'undefined') (function () {
   const exportResultsCsv = () => { const l = selected(); if (!l.length) { notify('Tick at least one survey first.'); return; } download(holeName(hole) + '_results.csv', resultsCsv(hole, l, base, opt), 'text/csv'); };
   const exportTimeCsv = () => { if (!hole.ranges.length) { notify('Define depth ranges first (Axes / scales…).'); return; } download(holeName(hole) + '_time.csv', timeCsv(hole, hole.surveys.filter(surveyWhen), base, hole.ranges, opt), 'text/csv'); };
   $('btnReadings').onclick = () => { if (!hole) { notify('Open a log first.'); return; } readingsDialog(); };
+  $('btnDTTable').onclick = () => dtTableDialog(true);
   if ($('btnTabulate')) $('btnTabulate').onclick=()=>{if(hole) isTime()?dtTableDialog():tabulateDialog()};
   $('btnOut').onclick = e => { if (!hole) return; e.stopPropagation(); menu(e.target, [{ h: 'Tabulate' },['Tables, headers and checksums…',()=>tabulateDialog()],['Raw vs corrected by zone…',()=>tabulateDialog('review')],{ h: 'Reporting' }, ['SI profiles and audit PDF…', () => siDialog(false)], ['One-page monitoring sheet…', sheetDialog], ['Slope report package (ZIP)…', () => slopeReportDialog()], ['Summary of readings table…', summaryTableDialog],
     { h: 'Plots' }, ['Plot PDF (choose pages)…', pdfDialog], ['Batch plot PDF (all open logs)…', batchPdfDialog], ['Save plot as PNG', savePng], ['Print…', () => window.print()],
@@ -2801,7 +2813,7 @@ if (typeof document !== 'undefined') (function () {
   prefs.ui = prefs.ui || { c: { col: true, inst: true, base: true }, sumMin: false, noteMin: false };
   if ((prefs.ui.v || 0) < 2) { prefs.ui.c = { ...prefs.ui.c, base: true }; prefs.ui.v = 2; }
   if ((prefs.ui.v || 0) < 3) { prefs.ui.c = { ...prefs.ui.c, base: false }; prefs.ui.pz = 1; prefs.ui.v = 3; }
-  if ((prefs.ui.v || 0) < 4) { if (!prefs.theme || prefs.theme === 'auto') prefs.theme = 'light'; prefs.ui.v = 4; try { applyTheme(); } catch (e) {} } /* V25: white screen by default */
+  if ((prefs.ui.v || 0) < 4) prefs.ui.v = 4;
   if ((prefs.ui.v || 0) < 5) { prefs.ui.c = { ...prefs.ui.c, col: false }; prefs.ui.v = 5; } /* plot colours panel back on screen */
   const uiSave = () => { try { localStorage.setItem('openTILT.prefs2', JSON.stringify(prefs)); } catch (e) {} };
   document.querySelectorAll('.pnl').forEach(p => { const k = p.dataset.p; p.classList.toggle('c', !!prefs.ui.c[k]); p.querySelector('.ph').onclick = () => { p.classList.toggle('c'); prefs.ui.c[k] = p.classList.contains('c'); uiSave(); }; });
@@ -3178,7 +3190,6 @@ if (typeof document !== 'undefined') (function () {
   /* navigation toggle (panel header and tab strip): real buttons, keyboard operable, does not re-render plots */
   document.addEventListener('click', e => { const b = e.target.closest('[data-nav]'); if (!b) return; e.stopPropagation(); e.preventDefault(); setNavMode(b.dataset.nav); }, true);
   addEventListener('resize', () => { clearTimeout(window.__hfR); window.__hfR = setTimeout(() => { if (logs.length >= 2) navApply(); }, 200); });
-  $('btnTheme').onclick = () => setTheme(document.documentElement.hasAttribute('data-dark') ? 'light' : 'dark');
   $('hSearch').oninput = e => { hfilt.q = e.target.value; holesList(); }; $('hFilter').onchange = e => { hfilt.f = e.target.value; holesList(); }; $('hSort').onchange = e => { hfilt.s = e.target.value; hfilt.touched = true; holesList(); };
   /* ---------- command search (Ctrl+K) ---------- */
   function commands() {
@@ -3210,7 +3221,6 @@ if (typeof document !== 'undefined') (function () {
     inp.onkeydown = e => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowDown') { sel = Math.min(cur.length - 1, sel + 1); draw(); e.preventDefault(); } else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); draw(); e.preventDefault(); } else if (e.key === 'Enter') run(sel); };
     if (pre) inp.value = pre; draw(); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
   }
-  $('btnPal').onclick = palette;
   document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); palette(); } });
   /* start typing anywhere to jump to a hole (F, [ and ] keep their own jobs) */
   document.addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || !/[a-z0-9\/]/i.test(e.key) || /^[fF]$/.test(e.key)) return; const t = e.target; if (t && (/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName) || t.isContentEditable)) return; if (document.querySelector('.ov') || $('pal') || logs.length < 2) return; e.preventDefault(); palette(e.key === '/' ? '' : e.key, true); });
@@ -3225,18 +3235,17 @@ if (typeof document !== 'undefined') (function () {
   });
 
   /* ---------- welcome screen, help and tour ---------- */
-  function welcomeHtml() {
-    return `<div class="welcome"><h2>Welcome to openTILT</h2><p>SI and SAAV preview · Export copies only. Independently verify results. Local recovery data may remain in this browser.</p><p>Inclinometer and SAA data: plot, check, update and report. Start with one of these:</p>
-      <div class="cards"><div class="card" tabindex="0" role="button" data-w="open"><span class="i">📂</span><b>Open a log</b><small>A GTILT .gtl file</small></div>
-      <div class="card" tabindex="0" role="button" data-w="add"><span class="i">➕</span><b>Import RST CSV</b><small>Start or update a metric SI log</small></div>
-      <div class="card" tabindex="0" role="button" data-w="dir"><span class="i">🗂️</span><b>Update many holes</b><small>Pick a folder of logs and new readings</small></div></div>
-      <ol class="steps"><li><b>Update logs</b> with the new field files</li><li><b>Review Site Overview</b> for overdue or flagged holes</li><li><b>Report or Save</b> a monitoring sheet or a copy of the log</li></ol>
-      <div class="links"><button class="sm" data-w="legacy">Import SAA or legacy RPP</button><br><br>You can also drop files or a whole folder anywhere on this page.<br><br><button class="sm" data-w="keys">Keyboard shortcuts</button></div></div>`;
+  function emptyWorkspace() {
+    return '<div class="empty-open"><button class="primary" id="pickWorkspace">Open files</button>' +
+      '<p>Drop a log, project or supported readings here</p>' +
+      '<small>GTL · openTILT · RST CSV · RPP · SAAv DAT</small>' +
+      '<small>Preview · Verify results independently. Recovery data may remain in this browser.</small></div>';
   }
-  function wireWelcome() {
-    const act = { legacy: () => $('fileImp').click(), open: () => $('btnOpen').click(), add: () => $('btnImport').click(), dir: () => $('fileDir').click(), keys: () => shortcutsDialog() };
-    $('view').querySelectorAll('[data-w]').forEach(e => { e.onclick = () => act[e.dataset.w](); e.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); act[e.dataset.w](); } }; });
-  }
+  $('workspaceFiles').onchange = async e => {
+    const files = Array.from(e.target.files);
+    e.target.value = '';
+    if (files.length) await handleFiles(files);
+  };
   function shortcutsDialog() {
     dialog('Keyboard shortcuts and tips', `<div class="kb"><kbd>Ctrl + K</kbd><span>Search every command or jump to a hole</span><kbd>F</kbd><span>Focus mode: hide panels, show only the plot</span><kbd>Alt + ↓ / ↑</kbd><span>Next / previous open instrument, in list order (wraps around)</span><kbd>] / [</kbd><span>Jump to the next / previous instrument that is overdue, flagged or has a data check</span><kbd>Ctrl + Z / Y</kbd><span>Undo / redo</span><kbd>?</kbd><span>This list</span><kbd>Right-click</kbd><span>On the plot, with advanced controls on (Preferences): axes, zoom, exclude or flag the latest survey</span><kbd>Double-click</kbd><span>A survey in the list: open its corrections</span><kbd>Drop files</kbd><span>Drop .gtl, .rpp, .csv, .dat or a whole folder anywhere</span></div>
       <p class="hint" style="margin-top:12px">Nothing changes your original files. "Save copy" downloads a new .gtl. QA/QC messages and screen settings are under <b>More → Preferences</b>; advanced options are under <b>More</b>.</p>`, [{ label: 'Close', primary: true }]);
