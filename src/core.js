@@ -134,16 +134,18 @@ function readGtl(text) {
 function parseStrat(h) {
   h.gdraw = []; h.stratBad = false; h.stratAt = h.trailer.findIndex(l => /^STRAT=/.test(l));
   if (h.stratAt < 0) return;
-  const n = parseInt((h.trailer[h.stratAt + 1] || '').trim(), 10); if (!/^STRAT=[1-9]/.test(h.trailer[h.stratAt])) return;
-  if (!(n > 0)) { h.stratBad = true; return; }
+  const flag = h.trailer[h.stratAt].trim();
+  if (flag === 'STRAT=0') return;
+  const count = (h.trailer[h.stratAt + 1] || '').trim(), n = Number(count);
+  if (flag !== 'STRAT=1' || !/^\d+$/.test(count) || !Number.isSafeInteger(n) || !(n > 0)) { h.stratBad = true; return; }
   /* a block that does not read cleanly is never rewritten (stratBad), so GTILT's own drawings cannot be lost */
-  if (h.stratAt + 1 + 2 * n >= h.trailer.length) h.stratBad = true;
+  if (h.stratAt + 1 + 2 * n >= h.trailer.length) { h.stratBad = true; return; }
   for (let k = 0, i = h.stratAt + 2; k < n && i < h.trailer.length; k++, i += 2) {
     const row=h.trailer[i], fixed=[0,10,20,30].map(j=>row.slice(j,j+10).trim());
     const v = row.length>=40 && fixed.every(x=>x && Number.isFinite(+x)) ?
       [...fixed.map(Number),Number(row.slice(43,48)),Number(row.slice(48))] : row.trim().split(/\s+/).map(Number);
     const placement=row.length>=43 ? row.slice(42,43).trim().toUpperCase() : '';
-    if (v.length < 4 || v.slice(0, 4).some(isNaN)) { h.gdraw = []; h.stratBad = true; return; }
+    if (v.length < 4 || v.slice(0, 4).some(x=>!Number.isFinite(x))) { h.gdraw = []; h.stratBad = true; return; }
     h.gdraw.push({ placement, x1: v[0], y1: v[1], x2: v[2], y2: v[3], a: v[4] || 0, b: v[5] || 0, text: h.trailer[i + 1] || '', raw: h.trailer[i] + '\n' + (h.trailer[i + 1] || '') });
   }
 }
