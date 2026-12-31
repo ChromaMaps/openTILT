@@ -47,6 +47,39 @@ const {pathToFileURL}=require('node:url')
     assert(await p.isVisible('#e_rev'))
     assert.deepEqual(await snapshot(),initial)
    }
+   for(const op of ['factor','switch']){
+    await p.click('#e_'+op)
+    if(op==='factor'){
+     await p.selectOption('#f_sets','all')
+     await p.fill('#f_fac','2')
+    }else await p.selectOption('#s_sets','all')
+    await p.getByRole('button',{name:'Apply',exact:true}).last().click()
+    assert.equal((await snapshot())[0][0],op==='factor'?22:0)
+    await p.click('#e_undo')
+    assert.deepEqual(await snapshot(),initial)
+    await p.click('#e_prev')
+    assert.equal((await snapshot())[0][0],10)
+    await p.click('#e_next')
+    assert.deepEqual(await snapshot(),initial)
+   }
+   // Synchronous changes force both transactions inside the 250 ms debounce.
+   await p.evaluate(()=>{
+    for(const n of [31,42]){
+     const el=document.querySelector('#e_tbl input')
+     el.value=String(n)
+     el.dispatchEvent(new Event('change'))
+    }
+   })
+   assert.equal((await snapshot())[0][0],42)
+   const history=async(id,expected)=>{
+    await p.evaluate(id=>document.getElementById(id).click(),id)
+    assert.equal((await snapshot())[0][0],expected)
+    assert(await p.isDisabled('#e_undo'))
+   }
+   await history('btnUndo',31)
+   await history('btnUndo',11)
+   await history('btnRedo',31)
+   await history('btnRedo',42)
    assert.deepEqual(errors,[])
    await p.close()
   }

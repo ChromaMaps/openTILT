@@ -821,6 +821,18 @@ if (typeof document !== 'undefined') (function () {
     if (!hole) return;
     let si = startIdx !== undefined ? startIdx : Math.max(0, hole.surveys.indexOf(corrSet || selected().pop() || hole.surveys[hole.surveys.length - 1])), mode = modeInit || 'readings', sel = -1;
     const undo = [], n = holeN(hole), pts = holeDepths(hole);
+    // One editor action owns every survey it touches, including unticked current views.
+    function rememberEdit(targets) {
+      undo.push(targets.map(s => ({ survey:s, data:s.data.map(row => row.slice()) })));
+      if (undo.length > HIST_MAX) undo.shift();
+    }
+    function commitEdit() {
+      // Independent edits can occur inside the general preferences debounce window.
+      hist().t = 0;
+      touch();
+      hist().t = 0;
+      draw();
+    }
     const cur = () => hole.surveys[si];
     const refSet = () => mode === 'prev' ? hole.surveys[si - 1] : mode === 'orig' ? hole.surveys[0] : null;
     const body = `<div class="quick" id="ed_tools">
@@ -863,8 +875,8 @@ if (typeof document !== 'undefined') (function () {
         inp.onfocus = () => select(+inp.dataset.i, false, true);
         inp.onchange = () => {
           const v = Math.round(Number(inp.value)); if (!isFinite(v) || Math.abs(v) > 1e9) { inp.value = cur().data[+inp.dataset.i][+inp.dataset.j]; return; }
-          undo.push({ si, data: cur().data.map(r => r.slice()) });
-          cur().data[+inp.dataset.i][+inp.dataset.j] = v; touch(); draw();
+          rememberEdit([cur()]);
+          cur().data[+inp.dataset.i][+inp.dataset.j] = v; commitEdit();
           const nx = d.q(`#e_tbl input[data-i="${inp.dataset.i}"][data-j="${inp.dataset.j}"]`); if (nx) nx.focus();
         };
       });
@@ -894,7 +906,7 @@ if (typeof document !== 'undefined') (function () {
     d.q('#e_prev').onclick = () => go(-1); d.q('#e_next').onclick = () => go(1);
     d.q('#e_sel').onchange = e => { si = +e.target.value; corrSet = cur(); undo.length = 0; draw(); };
     d.qa('#e_mode button').forEach(b => { b.onclick = () => { mode = b.dataset.m; d.qa('#e_mode button').forEach(x => x.classList.toggle('on', x === b)); draw(); }; });
-    d.q('#e_undo').onclick = () => { const u = undo.pop(); if (u) { hole.surveys[u.si].data = u.data; touch(); draw(); } };
+    d.q('#e_undo').onclick = () => { const u = undo.pop(); if (u) { for (const item of u) item.survey.data = item.data; commitEdit(); } };
     d.q('#e_bias').onclick = () => estimateBias(cur());
     d.q('#e_factor').onclick = () => {
       const f = dialog('Factor readings', `<div class="info">Multiplies readings by a factor (for example 1.01 when switching between probes of different sensitivity). This changes the stored readings; Undo or Cal_A/Cal_B are the reversible alternatives.</div><div class="form" style="margin-top:8px">
@@ -904,20 +916,22 @@ if (typeof document !== 'undefined') (function () {
         const fac = num(dd.q('#f_fac').value), a = Math.max(1, parseInt(dd.q('#f_a').value, 10) || 1), b = Math.min(n, parseInt(dd.q('#f_b').value, 10) || n);
         if (!(fac > 0) || a > b) { dd.say('Check the factor and reading numbers.'); return false; }
         const cols = dd.q('#f_col').value.split('').map(Number), sc = dd.q('#f_sets').value, tg = sc === 'one' ? [cur()] : sc === 'ticked' ? selected() : hole.surveys;
-        undo.push({ si, data: cur().data.map(r => r.slice()) });
+        if (!tg.length) { dd.say('Choose at least one eligible survey.'); return false; }
+        rememberEdit(tg);
         for (const s of tg) for (let i = a - 1; i < b; i++) for (const j of cols) s.data[i][j] = Math.round(s.data[i][j] * fac);
-        touch(); draw();
+        commitEdit();
       } }]);
     };
     d.q('#e_switch').onclick = () => {
       dialog('Switch columns', `<div class="info">Swaps readings between columns, for example when the A and B grooves were recorded the wrong way round.</div><div class="form" style="margin-top:8px"><span>Swap</span><select id="s_what"><option value="ab">A and B (A0↔B0, A180↔B180)</option><option value="a">A0 and A180</option><option value="b">B0 and B180</option></select><span>Surveys</span><select id="s_sets"><option value="one">This survey only</option><option value="ticked">All ticked surveys</option><option value="all">All surveys</option></select></div>`, [{ label: 'Cancel' }, { label: 'Apply', primary: true, onclick: dd => {
         const w = dd.q('#s_what').value, sc = dd.q('#s_sets').value, tg = sc === 'one' ? [cur()] : sc === 'ticked' ? selected() : hole.surveys;
-        undo.push({ si, data: cur().data.map(r => r.slice()) });
+        if (!tg.length) { dd.say('Choose at least one eligible survey.'); return false; }
+        rememberEdit(tg);
         for (const s of tg) for (const r of s.data) { if (w === 'ab') { [r[0], r[2]] = [r[2], r[0]]; [r[1], r[3]] = [r[3], r[1]]; } else if (w === 'a') [r[0], r[1]] = [r[1], r[0]]; else[r[2], r[3]] = [r[3], r[2]]; }
-        touch(); draw();
+        commitEdit();
       } }]);
     };
-    redrawHook = () => { if (si >= hole.surveys.length) si = hole.surveys.length - 1; draw(); }; draw();
+    redrawHook = () => { undo.length = 0; if (si >= hole.surveys.length) si = hole.surveys.length - 1; draw(); }; draw();
   }
 
   /* ---------- headers ---------- */
