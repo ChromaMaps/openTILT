@@ -618,6 +618,20 @@ header .tgrp {flex-wrap:wrap}
   header #figActions button[aria-pressed=true]:enabled, header #btnFigures:enabled {background:#164f74; color:white; border-color:#164f74}
   header #btnFigures:enabled {background:#106556; border-color:#106556; font-weight:600}
   header #figActions button:enabled:hover {background:#0b384f; color:white}
+  #packageForm {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  @media (max-width:600px) {#packageForm {grid-template-columns:repeat(2,minmax(0,1fr))}}
+  #packageForm ~ fieldset {border:1px solid #cad6dd; border-radius:6px; min-width:0}
+  #packageForm ~ fieldset legend {font-weight:600}
+  #packageForm ~ details summary {cursor:pointer; color:#164f74; font-weight:600}
+  #pkg_notes:not(:empty) {padding:8px 10px; background:#eef5f8; color:#203e54; border-left:3px solid #407698}
+  #packageForm label {display:grid;gap:4px;font-weight:600}
+  #packageForm input, #packageForm select {width:100%;min-width:0;box-sizing:border-box}
+  #packageForm label:first-child {grid-column:1/-1}
+  #pkg_logs, #pkg_notes {max-height:18vh; overflow:auto; margin:6px 0; overflow-wrap:anywhere; white-space:pre-wrap}
+  #pkg_logs label {display:block;padding:4px}
+  #packageForm ~ details {margin-top:10px}
+  #packageForm ~ details .quick {flex-wrap:wrap; gap:6px}
+  #packageForm ~ details select {max-width:100%}
   #figInfo {margin:0 0 8px; line-height:1.45; font-size:13px}
   #figInfo strong {color:#164f74}
   #figInfo + .quick {flex-wrap:wrap; gap:6px}
@@ -653,7 +667,7 @@ header .tgrp {flex-wrap:wrap}
     <button id="btnFigures" disabled title="Preview the profile and displacement-time pages">Figures PDF</button>
   </span>
   <button id="btnTools" title="Reports, readings, corrections, Raw SAAv and more" aria-expanded="false" aria-controls="extraTools btnMore btnRaw">Tools</button>
-  <span class="tgrp" id="extraTools" hidden><button id="btnAnalyze">Analyze ▾</button><button id="btnTabulate" title="Survey tables and plot coordinates">Tabulate</button><button id="btnOut">Report ▾</button><button id="btnReadings" title="Readings and checksums: edit readings, swap A/B, reverse A0/A180, apply factors">Readings</button><button id="btnCorrToggle" hidden aria-controls="drawer" aria-expanded="false">Corrections</button></span>
+  <span class="tgrp" id="extraTools" hidden><button id="btnPackage">Build package</button><button id="btnAnalyze">Analyze ▾</button><button id="btnTabulate" title="Survey tables and plot coordinates">Tabulate</button><button id="btnOut">Report ▾</button><button id="btnReadings" title="Readings and checksums: edit readings, swap A/B, reverse A0/A180, apply factors">Readings</button><button id="btnCorrToggle" hidden aria-controls="drawer" aria-expanded="false">Corrections</button></span>
   <span style="display:none"><button id="btnUndo" disabled></button><button id="btnRedo" disabled></button><button id="btnRefresh"></button><button id="btnHelp"></button></span>
   <input type="file" id="workspaceFiles" multiple hidden>
   <button id="btnMore" title="Project, edit, preferences, audit and other tools">More ▾</button>
@@ -758,8 +772,8 @@ header .tgrp {flex-wrap:wrap}
 <script src="src/core.js?v=p57"></script>
 <script src="src/vdv.js"></script>
 <script src="src/raw-update.js?v=p39u"></script>
-<script src="src/plots.js?v=abb67cc"></script>
+<script src="src/plots.js?v=package59"></script>
 <script src="src/review.js"></script>
-<script src="src/workspace.js?v=figures1"></script>
+<script src="src/workspace.js?v=package59"></script>
 </body>
 </html>

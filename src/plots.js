@@ -227,7 +227,9 @@ function profilePage(ctx) {
   // legend between the panels (or at the right when one panel)
   const setLabel=s=>(atlasTime(s)||surveyShort(s))+(P.report&&!one&&!atlasTime(s)?'  set '+(hole_index(h,s)+1):'');
   const items = sets.map((s, i) => ({ label: setLabel(s) + (hasCorr(s) ? ' *' : ''), st: { ...sty[i] }, idx: s }));
-  const rows = legendRows(items, P.colorMode), lx = one ? 768 : 357, rh = Math.min(16, 340 / (rows.length + 2));
+  const rows = P.packageLegend==='all' ? items :
+    P.packageLegend==='ends' && items.length>2 ? [items[0], {label:(items.length-2)+' more plotted',st:{color:'none'}}, items[items.length-1]] :
+    legendRows(items, P.colorMode), lx = one ? 768 : 357, rh = Math.min(16, 340 / (rows.length + 2));
   const legendSize=Math.min(10,rh*.92),legendWidth=one?63:139;
   const fitLegend=t=>t.length*legendSize*.56>legendWidth?' textLength="'+legendWidth+'" lengthAdjust="spacingAndGlyphs"':'';
   if (one) g = g.replace('</clipPath>', '</clipPath>');

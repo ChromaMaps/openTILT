@@ -2230,6 +2230,241 @@ if (typeof document !== 'undefined') (function () {
     }
     return null;
   }
+  /* Monitoring packages use the report renderer without activating another log.
+     Bind the existing per-log style readers only for this synchronous call. */
+  function packageStyle(L, sets) {
+    const saved = {hole, base, checked, view, fileName, env, opt, spiralOn};
+    const options = optFor(L.hole);
+    try {
+      hole=L.hole; base=L.base; checked=new Set(sets); view=L.view;
+      fileName=L.fileName; env=L.env; spiralOn=L.spiralOn; opt=options;
+      return {style:reportStyle(), options};
+    } finally {
+      ({hole,base,checked,view,fileName,env,opt,spiralOn}=saved);
+    }
+  }
+
+  function packageProcessing(o) {
+    const mode=o.native?'Classic comparison':o.corr && o.cmp?'Corrected':
+      !o.corr && !o.cmp?'Raw':o.corr?'Corrections only':'Compression only';
+    return mode+(o.spiral?' + spiral':'')+(o.delta?' + skew '+o.delta+'°':'');
+  }
+
+  function packageLog(L, cfg, annual) {
+    const h=L.hole, initial=L.base, name=holeName(h);
+    const keys=surveyKeys(h), reviews=prefs.holes[name]?.reviews || {};
+    const dated=h.surveys.filter((s,i)=>!s.excluded && reviews[keys[i]]?.status!=='excluded' &&
+      surveyWhen(s) && surveyWhen(s).getFullYear()<=cfg.to).sort((a,b)=>dtStamp(a)-dtStamp(b));
+    if (!dated.includes(initial)) throw Error('Baseline missing, excluded or after the end year.');
+    if (!h.ranges.length) throw Error('Apply DT depth ranges first.');
+    const warnings=[ambiguousDepths(h,h.ranges)];
+    const ranges=h.ranges.map(r=>{
+      const [a,b]=dtBounds(h,r);
+      if (!Number.isFinite(a) || !Number.isFinite(b) || a>=b)
+        throw Error('Choose distinct plotted depths in ascending order for '+r.join('/')+' m.');
+      return a+' to '+b+' m';
+    }).join(', ');
+    const assumed=dated.filter(s=>dtClock(s).label.includes('(assumed)')).length;
+    if (assumed) warnings.push(assumed+' start times assumed at noon.');
+    if (annual) {
+      // A/B comparisons need all dated readings, never the profile ticks, legend or drawing.
+      const options=optFor(h);
+      return {h,initial,name,dated,options,warnings,note:name+' · '+packageProcessing(options)+' · '+ranges};
+    }
+    if (h.stratBad) throw Error('Review damaged geology before exporting.');
+    let profile=dated.filter(s=>s!==initial && surveyWhen(s).getFullYear()>=cfg.from);
+    if (cfg.pick==='ticks') profile=profile.filter(s=>L.checked.has(s));
+    if (cfg.pick==='year' || cfg.pick==='month') {
+      const groups=new Map();
+      for (const s of profile) groups.set(isoDay(surveyWhen(s)).slice(0,cfg.pick==='year'?4:7),s);
+      profile=[...groups.values()];
+    }
+    if (!profile.length) throw Error('No comparison surveys in this period. Check ticks or years.');
+    if (cfg.legend==='all' && profile.length>28) throw Error('Full legend fits 28 profiles. Choose fewer surveys or automatic labels.');
+    const {style,options}=packageStyle(L,profile);
+    if (drawingState(h).conflict) warnings.push('Changed geology. File drawings take priority.');
+    if (profile.length>28) warnings.push('Dense profile. Check the preview or reduce the selection.');
+    return {h,initial,name,dated,profile,style,options,warnings,
+      note:name+' · '+packageProcessing(options)+' · '+profile.length+' profiles · '+dated.length+' dated surveys · '+ranges+' · baseline '+surveyShort(initial)+
+        warnings.filter(Boolean).map(s=>' · '+s).join('')};
+  }
+
+  function packagePages(items,cfg) {
+    const pages=[];
+    for (const item of items) {
+      const {h,initial,profile,dated,style,options}=item;
+      for (const axis of cfg.axes) {
+        const ctx={hole:h,base:initial,opt:options,col:axis==='A'?0:1,ranges:h.ranges};
+        const P={...style,layout:'both',path:'',packageLegend:cfg.legend};
+        const pair=[
+          profilePage({...ctx,sets:profile,kind:'cd',P,ghosts:[]}),
+          timePage({...ctx,sets:dated,kind:'dt',P})
+        ];
+        for (const svg of pair) {
+          if (!svg) throw Error('A page could not be drawn. Check the selected instruments.');
+          const caption=['Figure '+(cfg.start+pages.length),cfg.heading].filter(Boolean).join(' · ');
+          const fit=caption.length>64?' textLength="620" lengthAdjust="spacingAndGlyphs"':'';
+          pages.push(svg.replace('</svg>',()=>'<text x="440" y="34" font-size="13" font-weight="bold" text-anchor="middle"'+fit+'>'+esc(caption)+'</text></svg>'));
+        }
+      }
+    }
+    return pages;
+  }
+
+  function annualComparison(items,cfg) {
+    const head=['Instrument','Plotted range (m)','Year','From','To','Days','A change (mm)','B change (mm)','Vector (mm/yr, 365.25)','Signed change in magnitude (mm/yr, 365)','Net from baseline (mm)','Baseline','Processing'];
+    const rows=[];
+    const fmt=n=>Number.isFinite(n)?n.toFixed(3):'';
+    const label=s=>isoDay(surveyWhen(s))+' '+dtClock(s).label;
+    for (const {h,initial,name,dated,options} of items) {
+      const before=rows.length;
+      const T=dtTable(h,initial,options,dated,h.ranges,24);
+      const times=T.S.map(dtStamp);
+      const baseIndex=T.S.indexOf(initial);
+      if (baseIndex<0 || times.some((t,i)=>!Number.isFinite(t) || (i>=baseIndex && i && t===times[i-1])))
+        throw Error(name+' · review duplicate or invalid timestamps before annual comparison.');
+      const ends=new Map();
+      for (let i=baseIndex;i<T.S.length;i++) ends.set(surveyWhen(T.S[i]).getFullYear(),i);
+      for (const z of T.zones) {
+        let prev=baseIndex;
+        for (const [year,end] of ends) {
+          if (year>=cfg.from && end>prev) {
+            const days=(times[end]-times[prev])/86400000;
+            const a=z.a[end]-z.a[prev], b=z.b[end]-z.b[prev];
+            const net=Math.hypot(z.a[end],z.b[end]);
+            if (![days,a,b,net].every(Number.isFinite)) throw Error(name+' · invalid annual movement.');
+            rows.push([name,z.label,year,label(T.S[prev]),label(T.S[end]),Number(days.toFixed(7)),
+              fmt(a),fmt(b),fmt(Math.hypot(a,b)*365.25/days),fmt((net-Math.hypot(z.a[prev],z.b[prev]))*365/days),fmt(net),label(initial),packageProcessing(options)]);
+          }
+          prev=end;
+        }
+      }
+      if (rows.length===before) throw Error(name+' · no annual interval after the baseline in this period.');
+    }
+    const csvCell=value=>{
+      let s=String(value);
+      if (/^\s*[=+@-]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s="'"+s;
+      return '"'+s.replace(/"/g,'""')+'"';
+    };
+    const text=[head,...rows].map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';
+    const html='<p>Last included reading each year versus the previous available year-end or baseline. Missing years are skipped. Review the dates and elapsed days. Each applied depth range is separate.</p>'+
+      '<p>Vector uses the A/B step. Signed change uses the difference in distances from baseline and can be negative. These are comparison rates, independent of DT lookback and profile ticks.</p>'+
+      '<p>Elapsed days use the recorded DT clock without daylight-saving shifts or Classic clock rounding. A missing or invalid start time uses noon.</p>'+
+      items.flatMap(i=>i.warnings.filter(Boolean).map(w=>'<p><b>'+esc(i.name)+' · '+esc(w)+'</b></p>')).join('')+
+      '<div style="overflow:auto"><table class="sumtbl"><thead><tr>'+head.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+      rows.map(row=>'<tr>'+row.map(c=>'<td>'+esc(String(c))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+    dialog('Annual movement comparison',html,[{label:'Close'},{label:'Download CSV',primary:true,onclick:()=>{
+      download('annual-movement.csv',text,'text/csv');return false;
+    }}],{wide:true});
+  }
+
+  function packageDialog() {
+    if (!hole) return;
+    if (pendingRangeEdit()) {notify('Apply edited ranges before building a package.');return;}
+    stash();
+    const list=logs.slice(), first=li;
+    const years=new Set();
+    for (const L of list) for (const s of L.hole.surveys) if (!s.excluded && surveyWhen(s)) years.add(surveyWhen(s).getFullYear());
+    const span=[...years].sort((a,b)=>a-b);
+    const label=(key,title,field)=>'<label for="pkg_'+key+'">'+title+field.replace('~','id="pkg_'+key+'"')+'</label>';
+    const form='<div id="packageForm">'+
+      label('heading','Figure header','<input ~ maxlength="72" placeholder="Optional report title">')+
+      label('start','First figure','<input ~ type="number" value="1" min="1" max="999999">')+
+      label('axes','Direction','<select ~><option>A</option><option>B</option><option value="AB">A then B</option></select>')+
+      label('from','First year','<input ~ type="number" min="1000" max="9999" value="'+(span[0]||'')+'">')+
+      label('to','Last year','<input ~ type="number" min="1000" max="9999" value="'+(span.at(-1)||'')+'">')+
+      label('pick','Profile surveys','<select ~><option value="ticks">Ticked surveys</option><option value="year">Last per year</option><option value="month">Last per month</option><option value="all">All dated</option></select>')+
+      label('legend','Profile legend','<select ~><option value="auto">Automatic</option><option value="all">Every date</option><option value="ends">First and last</option></select>')+'</div>'+
+      '<p>Profiles use the selected years. DT includes all eligible readings through the last year, including earlier history. Each log keeps its own baseline. Check headers and field notes before sharing.</p>'+
+      '<fieldset><legend>Instruments in open order</legend><div class="quick"><button id="pkg_all">Select all</button><button id="pkg_one">Current only</button></div>'+
+      '<div id="pkg_logs">'+list.map((L,i)=>'<label><input type="checkbox" value="'+i+'" '+(i===first?'checked':'')+'> '+esc(holeName(L.hole))+' · '+esc(L.fileName)+'</label>').join('')+'</div></fieldset>'+
+      '<details><summary>Saved templates</summary><p>Settings and header only, stored in this browser. Select instruments again when loading.</p><div class="quick">'+
+      '<select aria-label="Saved templates" id="pkg_templates"></select><button id="pkg_load">Load</button>'+
+      '<input id="pkg_name" aria-label="Template name" maxlength="48" placeholder="New template name"><button id="pkg_save">Save new</button></div></details>'+
+      '<div id="pkg_notes" role="status"></div>';
+    const d=dialog('Build monitoring package',form,[{label:'Close'},{label:'Annual comparison',onclick:()=>run('annual')},
+      {label:'Check selection',onclick:()=>run('check')},{label:'Preview figures',primary:true,onclick:()=>run('preview')}],{wide:true});
+    const el=k=>d.q('#pkg_'+k);
+    const boxes=d.qa('#pkg_logs input');
+    const fields=['heading','start','axes','from','to','pick','legend'];
+    el('axes').value=dir?'B':'A';
+    const clear=()=>{d.say('');el('notes').textContent='';};
+    d.el.addEventListener('input',clear);
+    for (const k of ['all','one']) el(k).onclick=()=>{boxes.forEach((b,i)=>b.checked=k==='all'||i===first);clear();};
+    const settings=(annual=false)=>{
+      const cfg={};
+      for(const k of annual ? ['from','to'] : fields) {
+        const input=el(k);
+        if (!input.validity.valid || (k!=='heading' && !input.value) || (k==='heading' && input.value.length>72))
+          throw Error('Check '+input.labels[0].firstChild.textContent+'.');
+        cfg[k]=input.type==='number'?input.valueAsNumber:input.value.trim();
+      }
+      if(cfg.from>cfg.to) throw Error('First year must not exceed last year.');
+      return cfg;
+    };
+    const key='openTILT.monitoringLayouts.1';
+    const read=()=>{
+      const saved=JSON.parse(localStorage.getItem(key)||'[]');
+      if(!Array.isArray(saved)||saved.some(t=>typeof t?.name!=='string'||!t.settings))throw Error('Invalid saved templates.');
+      return saved;
+    };
+    function refresh(){
+      const names=read().map(t=>new Option(t.name,t.name));
+      el('templates').replaceChildren(...names);
+      el('load').disabled=!names.length;
+    }
+    try{refresh();}catch{d.say('Templates unavailable. You can still preview and export.');}
+    el('save').onclick=()=>{
+      try{
+        const name=el('name').value.trim();
+        if(!name)throw Error('Enter a template name.');
+        const saved=read();
+        if(saved.some(t=>t.name===name))throw Error('Use a new template name.');
+        saved.push({name,settings:settings()});
+        localStorage.setItem(key,JSON.stringify(saved));refresh();el('templates').value=name;d.say('Saved in this browser.');
+      }catch(e){d.say(e.message);}
+    };
+    el('load').onclick=()=>{
+      try{
+        const t=read().find(t=>t.name===el('templates').value);
+        if(!t)throw Error('Select a saved template.');
+        for(const k of fields)el(k).value=t.settings[k]??'';
+        clear();settings();d.say('Loaded. Review years and instruments.');
+      }catch(e){d.say(e.message);}
+    };
+    function run(action){
+      clear();
+      try{
+        const annual=action==='annual';
+        const cfg=settings(annual), items=[], errors=[];
+        if(logs.length!==list.length||list.some((L,i)=>L!==logs[i]))throw Error('Open logs changed. Reopen the package.');
+        for(const b of boxes.filter(b=>b.checked)){
+          const L=list[+b.value];
+          try{items.push(packageLog(L,cfg,annual));}catch(e){errors.push(holeName(L.hole)+' · '+e.message);}
+        }
+        el('notes').textContent=[...errors,...items.map(i=>i.note)].join('\n');
+        if(errors.length)throw Error('Resolve the listed issues or deselect those instruments.');
+        if(!items.length)throw Error('Select an instrument.');
+        if (annual) {
+          if (new Set(items.map(i=>i.name)).size!==items.length)
+            throw Error('Duplicate instrument names. Compare those logs separately.');
+          annualComparison(items,cfg);
+          return false;
+        }
+        const count=items.length*2*cfg.axes.length;
+        if(action==='check')d.say(count+' pages. Review the selection below.');
+        else {
+          const pages=packagePages(items,cfg);
+          reportPreview(pages,'<div id="figInfo"><strong>Monitoring package · '+count+' pages</strong> · '+esc(cfg.axes)+' · '+cfg.from+'–'+cfg.to+
+            (items.some(i=>i.warnings.some(Boolean))?'<br><b>Review depth, clock or display warnings below before exporting.</b>':'')+
+            '<details><summary>Review processing, baselines and ranges</summary>'+items.map(i=>esc(i.note)).join('<br>')+'</details></div>',
+            pdfActions(()=>pages,()=>'monitoring','figures'));
+        }
+      }catch(e){d.say(e.message);}
+      return false;
+    }
+  }
+
   function monitoringFigures() {
     if (!hole) return;
     const edited = pendingRangeEdit();
@@ -2263,7 +2498,7 @@ if (typeof document !== 'undefined') (function () {
       '1. Cumulative and incremental · ticked surveys<br>2. Displacement vs time · all included dated surveys · '+esc(ranges)+
       (warning ? '<br><b>'+esc(warning)+'</b>' : '')+
       '<br>For custom pages or both directions, use Tools → Report.</div>';
-    reportPreview(pages,info,pdfActions(()=>pages,()=>name,'figures_'+letter));
+    reportPreview(pages,info,[{label:'Build package',onclick:()=>{packageDialog();return false;}},...pdfActions(()=>pages,()=>name,'figures_'+letter)]);
   }
   function reportPreview(pages, info = '', actions = []) {
     let index=0;
@@ -2882,6 +3117,7 @@ if (typeof document !== 'undefined') (function () {
   }
   $('btnTools').onclick = () => toggleTools($('extraTools').hidden);
   $('btnFigures').onclick = monitoringFigures;
+  $('btnPackage').onclick = packageDialog;
   for (const [id,type] of [['btnProfile','cd'],['btnDTPlot','dt']]) {
     $(id).onclick = () => {
       if (!hole || ptype === type) return;

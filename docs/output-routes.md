@@ -27,3 +27,20 @@ Use **Tabulate** to inspect or copy values. Use **Report** to compose figures an
 4. Check labels, depth limits and units on both panels. Native printer fonts, custom palettes and shading may differ. Keep the original if a drawing block is unreadable.
 
 The synthetic exchange check used a 500 m reference, layers at 0–2 and 2–4 m and a right-only marker at 3 m. The native editor changed the first label to size 11. Reopening and saving in the same browser must retain seven drawing records including that size change. This example does not establish general printer or drawing parity.
+
+## Build a monitoring package
+
+Open **Figures PDF → Build package** or **Tools → Build package**. Select the instruments to include, in the order they were opened. Choose the first figure number, an optional heading and A, B or A then B. Each direction adds a paired profile page and a time page. Numbering continues across instruments. The package omits the source path. Review the instrument headers, geology and notes for private text before sharing.
+
+- **Profile surveys** uses the selected inclusive calendar years. Ticked uses the existing selection. Last per month, last per year and all dated use eligible dated surveys independently of the ticks. The baseline is kept as the reference.
+- **Profile legend** changes labels only. Every date supports up to 28 profiles per instrument. First and last keeps all plotted curves. Automatic follows the current colour scheme.
+- **Time plots** include eligible history through the last selected year, including readings before the first year. Each instrument uses its own applied ranges and baseline. Check the selection and review the preview before downloading or printing. A failed instrument blocks the package until resolved or deselected.
+- **Saved templates** are local to the browser and origin. They include the heading, numbering, years, direction and profile choices. They exclude instrument selections and readings. The heading is stored as typed. Save under a new name to keep an alternate layout.
+
+### Annual comparison
+
+This table and CSV give one row per instrument, plotted depth range and available reporting year. It uses both directions, regardless of profile ticks or direction. A year ends at its last included dated survey. The start is the previous available year-end or the baseline for the first interval. Missing years are skipped. Review the timestamps, particularly if a time was assumed. Elapsed days use the recorded clock without seasonal clock shifts.
+
+The two rates answer different questions. Vector rate is the length of the change in A and B multiplied by 365.25 and divided by elapsed days. Signed rate is the change in distance from baseline multiplied by 365 and divided by elapsed days. Moving back toward the baseline can give a negative signed rate even when vector movement is substantial.
+
+These comparison columns do not reproduce every workbook convention. For the existing slope summary with combined ranges and spreadsheet export, use **Tools → Report → Summary of readings table**. DT Table keeps its own rate settings.
