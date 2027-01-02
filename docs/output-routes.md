@@ -4,7 +4,7 @@ Select **Profile** for the displacement plots and **DT Plot** for ordinary displ
 
 **Figures PDF** previews two landscape pages for the selected direction. The first page shows cumulative displacement on the left and incremental displacement on the right for the ticked surveys, even if your screen layout shows one panel. The second page shows ordinary displacement over time for all included dated surveys. Apply depth ranges first and check the plotted depths and processing mode in the preview. Print or download the pair from this window.
 
-Open **Tools** to reveal Analyze, Tabulate, Report, Readings, Corrections, Raw SAAv and More. For a different page order, both directions or additional plots, choose **Report → Plot PDF**.
+Open **Tools** to reveal Analyze, Tabulate, Report, Readings, Corrections and More. Tools also reveals the movement summary, plot colours, Classic compare and Focus. Active comparison settings and data warnings remain visible. For a different page order, both directions or additional plots, choose **Report → Plot PDF**.
 
 Use **Tabulate** to inspect or copy values. Use **Report** to compose figures and download files. The table shortcuts under Report still open the corresponding tables.
 
@@ -28,9 +28,15 @@ Use **Tabulate** to inspect or copy values. Use **Report** to compose figures an
 
 The synthetic exchange check used a 500 m reference, layers at 0–2 and 2–4 m and a right-only marker at 3 m. The native editor changed the first label to size 11. Reopening and saving in the same browser must retain seven drawing records including that size change. This example does not establish general printer or drawing parity.
 
+## Switch boreholes and plots
+
+With multiple logs open, choose a borehole by name and file or use the adjacent arrows. **Plot Type** includes paired A and B plots and separate direction choices for cumulative/incremental, displacement/time and shear strain/time. **DT Plot** keeps the selected direction.
+
+**Raw SAAv** stays in the top bar. Drop one array's raw TOA5 .dat files into the highlighted area, select any required calibration and settings, then choose **Check inputs**. A saved setup is only for the same installation. Use the main workspace for processed exports. Geometry, orientation and adjustment checks still apply.
+
 ## Build a monitoring package
 
-Open **Figures PDF → Build package** or **Tools → Build package**. Select the instruments to include, in the order they were opened. Choose the first figure number, an optional heading and A, B or A then B. Each direction adds a paired profile page and a time page. Numbering continues across instruments. The package omits the source path. Review the instrument headers, geology and notes for private text before sharing.
+Open **Batch plot** or **Figures PDF → Build package**. Choose boreholes and use the arrows to set print order. Searching only filters the list. **Select matches** replaces the selection with the filtered results. Clear the search to reorder. The open log order stays unchanged. Choose the first figure number, an optional heading and A, B or A then B. Each direction adds a paired profile page and a time page. Numbering continues across instruments. The package omits the source path. Review the instrument headers, geology and notes for private text before sharing.
 
 - **Profile surveys** uses the selected inclusive calendar years. Ticked uses the existing selection. Last per month, last per year and all dated use eligible dated surveys independently of the ticks. The baseline is kept as the reference.
 - **Profile legend** changes labels only. Every date supports up to 28 profiles per instrument. First and last keeps all plotted curves. Automatic follows the current colour scheme.

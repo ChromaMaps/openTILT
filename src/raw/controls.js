@@ -66,6 +66,24 @@ window.receiveRaw=function(bundle){
  }
  if(bundle.logs.length)$('scan').click()
 }
+const rawDrop=$('rawDrop')
+rawDrop.addEventListener('dragover',e=>{e.preventDefault();rawDrop.classList.add('drag')})
+rawDrop.addEventListener('dragleave',()=>rawDrop.classList.remove('drag'))
+rawDrop.addEventListener('drop',e=>{
+ e.preventDefault()
+ e.stopPropagation()
+ rawDrop.classList.remove('drag')
+ const files=Array.from(e.dataTransfer.files)
+ if(!files.length||files.some(f=>!/[.]dat$/i.test(f.name))){
+   message('Drop raw .dat files only. Choose calibration and settings below.')
+   return
+ }
+ const input=$('logs')
+ if(input.disabled)return
+ input.files=e.dataTransfer.files
+ input.dispatchEvent(new Event('change',{bubbles:true}))
+ input.focus()
+})
 window.addEventListener('dragover',e=>e.preventDefault())
 window.addEventListener('drop',e=>{
  if(e.target.type==='file')return

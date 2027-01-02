@@ -149,7 +149,8 @@ async function test(){
     second.header[2]='Manual SI'
     second.surveys=before.surveys
     await p.locator('#fileGtl').setInputFiles({name:'demo2.gtl',mimeType:'text/plain',buffer:Buffer.from(c.writeGtl(second),'latin1')})
-    await p.getByText(/demo2.gtl/i).first().waitFor()
+    await p.locator('#bhSelect').waitFor()
+    assert.match(await p.locator('#bhSelect option:checked').innerText(), /demo2[.]gtl/i)
     await p.locator('#btnOut').click()
     await p.getByText(/Batch plot PDF/i).first().click()
     await p.selectOption('#bp_pre',{label:'Test layout'})

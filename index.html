@@ -609,8 +609,7 @@ header .tgrp {flex-wrap:wrap}
   #view {background:#e7edf1}
   #view svg {border-radius:3px}
   header #extraTools[hidden], body.empty-log #figActions, body.empty-log #btnTools,
-  body:not(.empty-log):not(.tools-open) #btnMore,
-  body:not(.empty-log):not(.tools-open) #btnRaw {display:none!important}
+  body:not(.empty-log):not(.tools-open) #btnMore {display:none!important}
   header #extraTools {order:10; flex:1 0 100%; padding:4px 0; border-top:1px solid #dee5eb}
   header #figActions {margin-left:auto; padding:0; border:0}
   header #extraTools {margin:0}
@@ -651,6 +650,57 @@ header .tgrp {flex-wrap:wrap}
   }
 }
 </style>
+<style>
+@media screen {
+  body.empty-log #btnPackage, body:not(.tools-open) .pnl[data-p="col"],
+  body:not(.tools-open) #hbOv, body:not(.tools-open) #holebar .hbl,
+  body:not(.tools-open) #holebar .hbs, body:not(.tools-open) #btnFocus,
+  body:not(.tools-open) #sumbar:not(.attention),
+  body:not(.tools-open) #sumbar .metrics, body:not(.tools-open) #sb_det,
+  body:not(.tools-open) #sb_next {display:none!important}
+  #btnPackage {font-weight:600; color:#105547; border-color:#a2c7bd}
+  #btnRaw {font-weight:600; color:#164f74; border-color:#a4c3d7}
+  #btnTools[aria-expanded=true] {background:#e1edf5;color:#153d58}
+  #holebar {flex-wrap:wrap;gap:5px 9px}
+  #holebar .bhSwitch {display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%}
+  #bhSelect {min-width:0; max-width:clamp(160px,29vw,450px);font-weight:600; color:#143e5d}
+  #holebar .bhSwitch button {min-width:27px;font-size:16px;padding:1px 6px}
+  #holebar .hbn.withSwitch {display:none}
+  #plotLabel {font-weight:600; color:#3e5566;font-size:12px}
+  #ptool #ptype {font-size:13px}
+  #sumbar .metrics {display:contents}
+  body:not(.tools-open) #sumbar {padding-block:3px}
+  #drawer details summary,.dlg details summary {cursor:pointer}
+  #drawer details {margin-top:6px}
+  #drawer .crow b small {display:block;font-weight:400;color:#475d6e;font-size:11px}
+  #e_status:empty {display:none}
+  #pkg_logs {max-height:24vh}
+  #pkg_filter {padding:5px 8px; border:1px solid #bdccd6; border-radius:5px; font:inherit}
+  #pkg_logs button[data-move] {min-width:30px; min-height:27px}
+  body:not(.tools-open) #procSeg [data-p="native"]:not(.on) {display:none}
+  body:not(.tools-open) #procSeg:has([data-p="native"].on) [data-p="native"] {font-weight:700}
+  @media(min-width:641px) and (max-width:980px){
+    body:not(.empty-log) header #figActions {margin-left:0}
+    body:not(.empty-log) header .split {margin-right:auto}
+    body:not(.empty-log) header #figActions {flex-basis:calc(100% - 155px)}
+    #ptool #ptype {max-width:32vw}
+  }
+  #pkg_logs .batchRow[hidden] {display:none}
+  #pkg_logs .batchRow {display:flex;align-items:center;gap:4px;padding:3px 0;border-bottom:1px solid #ebeff2}
+  .batchRow label {flex:1;min-width:0}
+  .batchRow .pos {width:2em;text-align:center;font-variant-numeric:tabular-nums;color:#4f6877}
+  #pkg_count {font-weight:600; color:#164f74}
+  #pkg_filter {min-width:0;width:12em}
+  @media(max-width:640px){
+    #plotLabel {display:none}
+    #bhSelect {max-width:52vw}
+    header #figActions {order:5;margin-left:0}
+    header #btnPackage,header #btnTools,header #btnMore {font-size:12px;padding-inline:6px}
+    header #extraTools {order:10}
+    body:not(.empty-log) header .split {margin-right:0}
+  }
+}
+</style>
 </head>
 <body>
 <header>
@@ -666,8 +716,9 @@ header .tgrp {flex-wrap:wrap}
     <button id="btnDTPlot" disabled aria-pressed="false" title="Show displacement vs time for the selected direction">DT Plot</button><button id="btnDTTable" disabled title="Open a log for A/B displacement and rates by depth range">DT Table</button>
     <button id="btnFigures" disabled title="Preview the profile and displacement-time pages">Figures PDF</button>
   </span>
-  <button id="btnTools" title="Reports, readings, corrections, Raw SAAv and more" aria-expanded="false" aria-controls="extraTools btnMore btnRaw">Tools</button>
-  <span class="tgrp" id="extraTools" hidden><button id="btnPackage">Build package</button><button id="btnAnalyze">Analyze ▾</button><button id="btnTabulate" title="Survey tables and plot coordinates">Tabulate</button><button id="btnOut">Report ▾</button><button id="btnReadings" title="Readings and checksums: edit readings, swap A/B, reverse A0/A180, apply factors">Readings</button><button id="btnCorrToggle" hidden aria-controls="drawer" aria-expanded="false">Corrections</button></span>
+  <button id="btnPackage" title="Choose boreholes, order and pages">Batch plot</button>
+  <button id="btnTools" title="Reports, readings, corrections and advanced settings" aria-expanded="false" aria-controls="extraTools btnMore">Tools</button>
+  <span class="tgrp" id="extraTools" hidden><button id="btnAnalyze">Analyze ▾</button><button id="btnTabulate" title="Survey tables and plot coordinates">Tabulate</button><button id="btnOut">Report ▾</button><button id="btnReadings" title="Readings and checksums: edit readings, swap A/B, reverse A0/A180, apply factors">Readings</button><button id="btnCorrToggle" hidden aria-controls="drawer" aria-expanded="false">Corrections</button></span>
   <span style="display:none"><button id="btnUndo" disabled></button><button id="btnRedo" disabled></button><button id="btnRefresh"></button><button id="btnHelp"></button></span>
   <input type="file" id="workspaceFiles" multiple hidden>
   <button id="btnMore" title="Project, edit, preferences, audit and other tools">More ▾</button>
@@ -709,19 +760,25 @@ header .tgrp {flex-wrap:wrap}
     <div id="logtabs"></div>
     <div id="holebar" style="display:none"></div>
     <div class="ptool" id="ptool">
+      <label id="plotLabel" for="ptype">Plot Type</label>
       <select id="ptype" aria-label="Plot type">
-        <option value="cd">Displacement: cumulative + incremental</option>
-        <option value="dt">Displacement vs time (DT)</option>
         <option value="paircd">Cumulative displacement · A and B</option>
         <option value="pairid">Incremental displacement · A and B</option>
-        <optgroup label="More plots">
-        <option value="ap">Casing profile / absolute position (AP)</option>
+        <option value="cd" selected>Cumulative / incremental · A</option>
+        <option value="cd:B">Cumulative / incremental · B</option>
         <option value="pairap">Absolute position · A and B</option>
-        <option value="rate">Rate vs time</option>
-        <option value="sst">Shear strain vs time (SST)</option>
-        <option value="res">Resultant displacement + azimuth</option>
-        <option value="rdt">Resultant displacement vs time</option>
-        <option value="xy">Plan view: movement direction</option>
+        <option value="dt">Displacement / time · A</option>
+        <option value="dt:B">Displacement / time · B</option>
+        <option value="sst">Shear strain / time · A</option>
+        <option value="sst:B">Shear strain / time · B</option>
+        <option value="rdt">Displacement / time · Resultant</option>
+        <option value="res">Angle and resultant vs depth</option>
+        <optgroup label="More plots">
+          <option value="ap">Absolute position · A</option>
+          <option value="ap:B">Absolute position · B</option>
+          <option value="rate">Rate vs time · A</option>
+          <option value="rate:B">Rate vs time · B</option>
+          <option value="xy">Plan view</option>
         </optgroup>
       </select>
       <span class="seg" id="dirSeg"><button data-d="0" class="on">A</button><button data-d="1">B</button></span>
@@ -768,12 +825,12 @@ header .tgrp {flex-wrap:wrap}
   <div class="foot"><span id="saaCount"></span><label><input type="checkbox" id="saaProject"> Save .opentilt on import</label><button id="saaAudit">Review CSV</button><button id="saaCancel">Cancel</button><button class="primary" id="saaOk">Import</button></div>
 </div></div>
 
-<script src="src/raw-preview.js?v=p39u"></script>
+<script src="src/raw-preview.js?v=compact60"></script>
 <script src="src/core.js?v=p57"></script>
 <script src="src/vdv.js"></script>
 <script src="src/raw-update.js?v=p39u"></script>
 <script src="src/plots.js?v=package59"></script>
 <script src="src/review.js"></script>
-<script src="src/workspace.js?v=package59"></script>
+<script src="src/workspace.js?v=compact60"></script>
 </body>
 </html>

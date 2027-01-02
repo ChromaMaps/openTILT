@@ -218,7 +218,7 @@ if (typeof document !== 'undefined') (function () {
   function navApply() { renderTabs(); holesList(); }
   function renderTabs() {
     stash(); const T = $('logtabs'), on = useTabs(); T.style.display = on ? 'flex' : 'none'; if (!on) { T.innerHTML = ''; return; }
-    T.innerHTML = logs.map((L, i) => `<div class="ltab${i === li ? ' on' : ''}" data-i="${i}" title="${esc(L.fileName)}" role="tab" tabindex="0" aria-selected="${i === li}"><span>${esc(L.fileName)}${L.dirty ? '<b class="ud" title="Unsaved changes"> •</b>' : ''}</span><button type="button" class="tx" data-x="${i}" title="Close this log" aria-label="Close ${esc(L.fileName)}">×</button></div>`).join('') + `<span class="tabsnav">${navSeg()}</span>`;
+    T.innerHTML = logs.map((L, i) => `<div class="ltab${i === li ? ' on' : ''}" data-i="${i}" title="${esc(holeName(L.hole))} · ${esc(L.fileName)}" role="tab" tabindex="0" aria-selected="${i === li}"><span>${esc(holeName(L.hole) || L.fileName)}${holeName(L.hole) && holeName(L.hole)!==L.fileName.replace(/\.[^.]+$/,"")?" · "+esc(L.fileName):""}${L.dirty ? '<b class="ud" title="Unsaved changes"> •</b>' : ''}</span><button type="button" class="tx" data-x="${i}" title="Close this log" aria-label="Close ${esc(L.fileName)}">×</button></div>`).join('') + `<span class="tabsnav">${navSeg()}</span>`;
   }
   let moveLevel = { top: true }, moveFrom = null, moveTo = null;
   const azBase = () => { const e = holeExtra(); return e.skew !== '' ? +e.skew : +e.az0 || 0; };
@@ -235,9 +235,15 @@ if (typeof document !== 'undefined') (function () {
     const r = regOf(hole), n = logs.length, ds = hole.surveys.map(x => surveyWhen(x)).filter(Boolean).map(Number), last = ds.length ? Math.max(...ds) : null, age = last ? Math.max(0, Math.floor((Date.now() - last) / 864e5)) : null;
     const ex = prefs.holes[holeName(hole)] || {}, azOk = azIsSet(ex), bits = [r.slope, r.line ? 'Line ' + r.line : '', r.year ? 'Installed ' + r.year : (firstYear(hole) ? 'First read ' + firstYear(hole) : '')].filter(Boolean);
     el.style.display = 'flex';
-    el.innerHTML = `<b class="hbn" id="hbName" title="${esc(holeName(hole))}: jump to another hole (or just start typing a name)">${esc(holeName(hole))}</b>${fileTag(logs[li], true)}<span class="hbs">${bits.map(esc).join(' · ')}</span><button class="sm hbk" id="hbK" title="Probe sensitivity from the .gtl header (units for a 30° tilt) and the resulting scale factor k = interval ÷ 4C. Click to edit.">${reviewSensitivity(hole) ? '⚠ Review sensitivity' : 'Sensitivity'} ${esc(String(holeConst(hole)))} · k ${holeK(hole).toFixed(4)} mm/count</button>${r.status ? `<span class="hbst">${esc(r.status)}${r.asOf ? ' · ' + esc(r.asOf) : ''}</span>` : ''}<button class="sm" id="hbSet" title="Instrument settings: azimuth, skew, survey interval, elevation" aria-label="Instrument settings">⚙</button><span class="hbl">${last ? `Last read ${esc(dFmt(last))} (${age} d ago)` : 'No dated survey'}</span>${n > 1 ? `<button class="sm" id="hbOv" title="Site overview: which holes need attention">Site overview</button><span class="hbnav"><button class="sm" id="hbPrev" title="Previous hole" aria-label="Previous hole">‹</button><span id="hbPos">${li + 1} of ${n}</span><button class="sm" id="hbNext" title="Next hole" aria-label="Next hole">›</button></span>` : ''}`;
+    el.innerHTML = `<b class="hbn${n>1?' withSwitch':''}" id="hbName" title="${esc(holeName(hole))}: jump to another hole (or just start typing a name)">${esc(holeName(hole))}</b>${n>1?`<span class="bhSwitch"><button id="hbPrev" aria-label="Previous borehole">‹</button><select id="bhSelect" aria-label="Borehole">${logs.map((L,i)=>`<option value="${i}" ${i===li?'selected':''}>${i+1}. ${esc(holeName(L.hole))} · ${esc(L.fileName)}${(i===li?dirty:L.dirty)?' *':''}</option>`).join('')}</select><button id="hbNext" aria-label="Next borehole">›</button><span class="hint" id="hbPos"></span></span>`:''}${fileTag(logs[li], true)}<span class="hbs">${bits.map(esc).join(' · ')}</span><button class="sm hbk" id="hbK" title="Probe sensitivity from the .gtl header (units for a 30° tilt) and the resulting scale factor k = interval ÷ 4C. Click to edit.">${reviewSensitivity(hole) ? '⚠ Review sensitivity' : 'Sensitivity'} ${esc(String(holeConst(hole)))} · k ${holeK(hole).toFixed(4)} mm/count</button>${r.status ? `<span class="hbst">${esc(r.status)}${r.asOf ? ' · ' + esc(r.asOf) : ''}</span>` : ''}<button class="sm" id="hbSet" title="Instrument settings: azimuth, skew, survey interval, elevation" aria-label="Instrument settings">⚙</button><span class="hbl">${last ? `Last read ${esc(dFmt(last))} (${age} d ago)` : 'No dated survey'}</span>${n > 1 ? `<button class="sm" id="hbOv" title="Site overview: which holes need attention">Site overview</button>` : ''}`;
     $('hbName').onclick = () => palette('', true); $('hbSet').onclick = instrumentDialog; $('hbK').onclick = mainHeaderDialog; if ($('hbOv')) $('hbOv').onclick = siteOverview; const pv = $('hbPrev'), nx = $('hbNext');
-    if (pv) { pv.onclick = () => stepInstrument(-1); nx.onclick = () => stepInstrument(1); } hbNavUpdate();
+    if (pv) {
+      const select=$('bhSelect');
+      select.onchange=()=>switchBorehole(+select.value,'#bhSelect');
+      pv.onclick=()=>switchBorehole((li+n-1)%n,'#hbPrev');
+      nx.onclick=()=>switchBorehole((li+1)%n,'#hbNext');
+    }
+    hbNavUpdate();
   }
   /* ---------- rendering ---------- */
   function figure() {
@@ -265,6 +271,7 @@ if (typeof document !== 'undefined') (function () {
     function hoverDraw() { if (!hole || isTime() || ptype === 'xy') return; cancelAnimationFrame(hoverRaf); hoverRaf = requestAnimationFrame(() => { try { $('view').innerHTML = figure(); tightenView(); if ($('axpop').style.display === 'block') axPanel(); } catch (e) {} }); }
     function render() {
     const v = $('view'); holebar();
+    syncPlotChoice();
     $('btnProfile').setAttribute('aria-pressed', String(!!hole && ptype === 'cd'));
     if (!hole) toggleTools(false);
     $('btnDTPlot').setAttribute('aria-pressed', String(!!hole && ptype === 'dt'));
@@ -364,6 +371,7 @@ if (typeof document !== 'undefined') (function () {
   const qaPlain = lv => ['Latest survey looks fine', 'Latest survey: worth a check', 'Latest survey looks wrong: check it before using the results'][lv] || '';
   function sumbar() {
     const el = $('sumbar'); const S = currentSummary();
+    el.classList.remove('attention');
     if (hole && !S) {   // a log with a single usable survey: say why there are no figures instead of an empty bar
       const n = hole.surveys.filter(s => surveyWhen(s) && !s.excluded && !incomplete(s)).length;
       if (n < 2) { el.style.display = ''; el.innerHTML = `<span class="hint">${n ? 'Only one usable survey so far' : 'No usable dated survey yet'}: movement and rates appear once a second survey is added.</span>`; return; }
@@ -374,7 +382,8 @@ if (typeof document !== 'undefined') (function () {
     el.style.display = 'flex'; el.classList.remove('min');
     const dir3 = isNaN(m.az) ? '' : String(Math.round(m.az) % 360).padStart(3, '0') + '° ' + compass(m.az), qaTxt = qaMode() === 'off' ? '' : qaShow(lv) ? `<span title="Data QA: automated checks of the latest survey (screening aid)"><span class="dot ${['g', 'y', 'r'][lv]}"></span><b>Data QA: ${['PASS', 'REVIEW', 'CHECK DATA'][lv]}</b></span>` : qaMode() === 'full' ? '<span class="hint" title="Data QA: automated checks of the latest survey">Data QA: PASS</span>' : '';
     const rTip = r90 ? `Annualized vector movement rate of the candidate zone (or whole profile) from ${r90.from ? dFmt(new Date(r90.from)) : 'the baseline'} to ${S.latest && surveyWhen(S.latest) ? dFmt(surveyWhen(S.latest)) : 'the latest survey'} (${Math.round(r90.days)} d). Uses the closest survey at least 90 days before the latest, or the baseline if there is none.` : '';
-    el.innerHTML = `${alTxt}${S.zone ? `<span title="${esc(ZONE_TIP)}">Candidate zone: <b>${zoneTxt(S.zone)}</b></span>` : `<span title="No candidate movement zone was found by the automated screening">Largest movement: <b>${f(S.max.mm)} mm</b> at ${f(S.max.depth)} m</span>`}<span title="Net movement since the baseline survey${dir3 ? ', toward ' + dir3 : ''}">Net since baseline: <b>${f(m.net)} mm</b></span><span title="${esc(rTip)}">Recent rate: <b>${r90 ? f(r90.rate) : 'n/a'} mm/yr</b> <span class="hint">${r90 ? '(' + recentNote(r90).replace(/^over /, '') + ')' : ''}</span></span>${(() => { const ic = hole.surveys.filter(incomplete); return ic.length ? `<span class="wtag qa" title="${esc(ic.map(x => surveyShort(x) + ': ' + (zeroTail(x) === x.data.length ? 'all readings 0' : 'last ' + zeroTail(x) + ' readings 0')).join('\n') + '\n\nZero readings at the bottom mean the probe did not get down (or the survey was never read). Cumulative movement is summed from the bottom, so these surveys are left out of the movement and rate figures. They stay in the file and can still be plotted.')}">${ic.length} incomplete survey${ic.length > 1 ? 's' : ''} not used</span>` : ''; })()}${S.flip ? `<span class="wtag qa" title="${esc(`Readings ${flipWhere(S.flip, f)} switch back and forth between two states: ${S.flip.n} switches of up to ${f(S.flip.size)} mm, each returning to the same values.\n\nGround does not move back and forth like that. It is a reading or processing artefact (for an SAA often near-horizontal segments at a bend, or a faulty segment).${S.flip.affectsNet ? '\n\nThe baseline and the latest reading are in different states, so the net movement includes the artefact at that depth. Choose a baseline in the same state, or ignore that depth.' : ''}`)}">${S.flip.places > 1 ? `Reading flips at ${S.flip.places} depths` : `Reading flips at ${f(S.flip.from)}–${f(S.flip.to)} m`}${S.flip.affectsNet ? ' · affects net movement' : ''}</span>` : ''}${(S.steps || []).length ? (() => { const inR = r90 && S.steps.some(x => x.t > (r90.from || 0)); return `<span class="wtag qa" title="${esc(S.steps.map(x => dFmt(x.t) + ': ' + x.mm.toFixed(1) + ' mm step').join('\n') + '\n\nSudden jumps between readings that are hours apart are almost always the string being disturbed or re-zeroed, not ground movement. Net movement and rates that span a step include it. See Review all surveys.')}">${S.steps.length} step${S.steps.length > 1 ? 's' : ''} in record${inR ? ' · affects recent rate' : ''}</span>`; })() : ''}${qaTxt}<span class="sbact"><button class="sm" id="sb_det">Details ▸</button><button class="sm" id="sb_rev" title="Check the latest survey and record accept, flag or exclude">Review ▸</button>${logs.length > 1 ? '<button class="sm" id="sb_next" title="Jump to the next hole that is overdue, flagged or has a data check ( ] key )">Next to check ▸</button>' : ''}${(() => { const c = confidence(); return c && c.level > 0 ? pill(c) : ''; })()}</span>`;
+    el.innerHTML = `${alTxt}<span class="metrics">${S.zone ? `<span title="${esc(ZONE_TIP)}">Candidate zone: <b>${zoneTxt(S.zone)}</b></span>` : `<span title="No candidate movement zone was found by the automated screening">Largest movement: <b>${f(S.max.mm)} mm</b> at ${f(S.max.depth)} m</span>`}<span title="Net movement since the baseline survey${dir3 ? ', toward ' + dir3 : ''}">Net since baseline: <b>${f(m.net)} mm</b></span><span title="${esc(rTip)}">Recent rate: <b>${r90 ? f(r90.rate) : 'n/a'} mm/yr</b> <span class="hint">${r90 ? '(' + recentNote(r90).replace(/^over /, '') + ')' : ''}</span></span></span>${(() => { const ic = hole.surveys.filter(incomplete); return ic.length ? `<span class="wtag qa" title="${esc(ic.map(x => surveyShort(x) + ': ' + (zeroTail(x) === x.data.length ? 'all readings 0' : 'last ' + zeroTail(x) + ' readings 0')).join('\n') + '\n\nZero readings at the bottom mean the probe did not get down (or the survey was never read). Cumulative movement is summed from the bottom, so these surveys are left out of the movement and rate figures. They stay in the file and can still be plotted.')}">${ic.length} incomplete survey${ic.length > 1 ? 's' : ''} not used</span>` : ''; })()}${S.flip ? `<span class="wtag qa" title="${esc(`Readings ${flipWhere(S.flip, f)} switch back and forth between two states: ${S.flip.n} switches of up to ${f(S.flip.size)} mm, each returning to the same values.\n\nGround does not move back and forth like that. It is a reading or processing artefact (for an SAA often near-horizontal segments at a bend, or a faulty segment).${S.flip.affectsNet ? '\n\nThe baseline and the latest reading are in different states, so the net movement includes the artefact at that depth. Choose a baseline in the same state, or ignore that depth.' : ''}`)}">${S.flip.places > 1 ? `Reading flips at ${S.flip.places} depths` : `Reading flips at ${f(S.flip.from)}–${f(S.flip.to)} m`}${S.flip.affectsNet ? ' · affects net movement' : ''}</span>` : ''}${(S.steps || []).length ? (() => { const inR = r90 && S.steps.some(x => x.t > (r90.from || 0)); return `<span class="wtag qa" title="${esc(S.steps.map(x => dFmt(x.t) + ': ' + x.mm.toFixed(1) + ' mm step').join('\n') + '\n\nSudden jumps between readings that are hours apart are almost always the string being disturbed or re-zeroed, not ground movement. Net movement and rates that span a step include it. See Review all surveys.')}">${S.steps.length} step${S.steps.length > 1 ? 's' : ''} in record${inR ? ' · affects recent rate' : ''}</span>`; })() : ''}${qaTxt}<span class="sbact"><button class="sm" id="sb_det">Details ▸</button><button class="sm" id="sb_rev" title="Check the latest survey and record accept, flag or exclude">Review ▸</button>${logs.length > 1 ? '<button class="sm" id="sb_next" title="Jump to the next hole that is overdue, flagged or has a data check ( ] key )">Next to check ▸</button>' : ''}${(() => { const c = confidence(); return c && c.level > 0 ? pill(c) : ''; })()}</span>`;
+    el.classList.toggle('attention',!!(alTxt || el.querySelector('.wtag, [data-audit]') || (lv>0 && qaTxt)));
     const ab = el.querySelector('#sb_acc'); if (ab) ab.onclick = e => { e.stopPropagation(); if (setReview(S.latest, 'accepted', '')) $('status').textContent = 'Latest survey accepted. The warning is cleared for this hole (undo with Ctrl+Z).'; };
     const nb = el.querySelector('#sb_next'); if (nb) nb.onclick = e => { e.stopPropagation(); goNextAttention(1); };
     const rb = el.querySelector('#sb_rev'); if (rb) rb.onclick = e => { e.stopPropagation(); reviewDialog(); }; const pl = el.querySelector('[data-audit]'); if (pl) pl.onclick = e => { e.stopPropagation(); auditDialog(); };
@@ -695,7 +704,7 @@ if (typeof document !== 'undefined') (function () {
     const S = view.scales, tm = isTime(), c = ptype === 'res' || ptype === 'xy' ? 0 : dir;
     const full = (key, kind) => { const u = S[key] && S[key][c] > 0 ? S[key][c] : null; return { u, v: u || autoFull(kind, c) }; };
     const row = (lab, key, kind) => { const f = full(key, kind); return `<div class="axr"><span>${lab}</span><button data-st="${key}|${kind}|0" title="Zoom in">−</button><input type="text" aria-label="${lab}" data-fk="${key}|${kind}" value="${+(+f.v).toPrecision(4)}" class="${f.u ? '' : 'auto'}"><button data-st="${key}|${kind}|1" title="Zoom out">+</button><button data-au="${key}" class="sm" ${f.u ? '' : 'disabled'}>Auto</button></div>`; };
-    let h = `<div class="axh"><b>Axes</b> <span class="hint">${esc($('ptype').selectedOptions[0].text)}${ptype === 'res' || ptype === 'xy' || tm ? '' : ' · direction ' + 'AB'[dir]}</span><button id="axx" class="sm" title="Close">×</button></div>`;
+    let h = `<div class="axh"><b>Axes</b> <span class="hint">${esc($('ptype').selectedOptions[0].text)}</span><button id="axx" class="sm" title="Close">×</button></div>`;
     if (ptype === 'cd') h += row('Left (cumulative) ±mm', 'cd', 'cd') + row('Right (incremental) ±mm', 'id', 'id');
     else if (ptype === 'ap') h += row('Both plots ±mm', 'ap', 'ap');
     else if (ptype === 'res') h += row('Resultant 0 to mm', 'cd', 'res');
@@ -867,21 +876,21 @@ if (typeof document !== 'undefined') (function () {
     const c = parseCorr(corrSet), pat = (corrSet.head[REMARK1] || '').trim(), pats = parsePattern(pat);
     const idx = hole.surveys.indexOf(corrSet);
     let h = `<button id="closeCorrections" class="sm" style="float:right" aria-label="Close corrections">Close</button><h3 style="margin:0 0 4px">Corrections</h3>
-      <div class="hint">Applied to one survey at a time, reversibly. The raw readings are never changed. Faint dashed blue lines show where the survey plotted before each change; Refresh clears them.</div>
+      <div class="hint">Current survey · raw readings unchanged</div>
       <div style="margin:6px 0"><select id="cset" aria-label="Survey for corrections" style="width:100%">${hole.surveys.map((s, i) => `<option value="${i}" ${s === corrSet ? 'selected' : ''}>${i + 1}. ${esc(surveyLabel(s))}${hasCorr(s) ? ' *' : ''}</option>`).join('')}</select></div>
       <div style="display:flex;gap:5px;margin-bottom:6px"><button class="sm" id="cprev">◀ Prev</button><button class="sm" id="cnext">Next ▶</button><label class="hint"><input type="checkbox" id="ckeep" ${keepTraces ? 'checked' : ''}> keep traces</label><button class="sm" id="crefresh">Refresh</button></div>`;
-    for (const k of CORR_KEYS) h += `<div class="crow"><b>${CLABEL[k]}</b><input type="text" data-c="${k}" value="${c[k] ? trimNum(c[k]) : '0'}"><div class="steps">${STEPS[k].map(st => `<button class="sm" data-c="${k}" data-st="${st}">${st > 0 ? '+' : ''}${st}</button>`).join('')}</div></div>`;
-    h += `<div class="hint">ZA/ZB: bias shift added to the A0/B0 readings (counts). ROTA/ROTB: accelerometer rotation (radians). Cal_A/Cal_B inputs are changes from unity. Enter 0.01 here for a GTL multiplier of 1.01. Verify calibrated results separately (also under Analyze → Engineering tools → Probe sensitivity).</div>
+    for (const k of CORR_KEYS) h += `<div class="crow"><b>${CLABEL[k]}<small>${CLABEL[k].startsWith('Z')?'counts':CLABEL[k].startsWith('ROT')?'rad':'Δ gain'}</small></b><input aria-label="${CLABEL[k]}" type="text" data-c="${k}" value="${c[k] ? trimNum(c[k]) : '0'}"><div class="steps">${STEPS[k].map(st => `<button class="sm" data-c="${k}" data-st="${st}">${st > 0 ? '+' : ''}${st}</button>`).join('')}</div></div>`;
+    h += `<details><summary>Correction units and signs</summary><div class="hint">ZA/ZB: bias shift added to the A0/B0 readings (counts). ROTA/ROTB: accelerometer rotation (radians). Cal_A/Cal_B inputs are changes from unity. Enter 0.01 here for a GTL multiplier of 1.01. Verify calibrated results separately (also under Analyze → Engineering tools → Probe sensitivity).</div></details>
       <div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0"><button class="sm" id="cest">Estimate bias shifts</button><button class="sm" id="cclear">Clear this set</button><button class="sm" id="ccopy">Copy to all ticked surveys</button></div>
       <hr><b>Casing compression / depth correction</b>
-      <div class="hint">Pattern in Remarks1: reading number, compression (m) pairs, e.g. <code>11,.44,24,.77</code>. Marked with CMP! in Corrections. ${pat && !pats ? '<br><span class="badc">Remarks1 currently holds ordinary text, which will be replaced by the pattern.</span>' : ''}</div>
+      <div class="hint">Remarks1 · reading, compression (m) ${pat && !pats ? '<br><span class="badc">Remarks1 currently holds ordinary text, which will be replaced by the pattern.</span>' : ''}</div>
       <div style="margin:4px 0"><input type="text" id="cpat" style="width:100%" value="${esc(pats ? pat : '')}" placeholder="r1,s1,r2,s2,…"></div>
-      <label><input type="checkbox" id="ccmp" ${c.cmpTok==='CMQ!'?'disabled':c.cmp?'checked':''}> depth correction on (toggle; reversible)</label>
-      <div class="hint">Interpolates and rounds individual faces. Include 1,0 for a linear ramp from the top. Without it, the first offset applies from row 2. ${c.cmpTok==='CMQ!'?'Legacy CMQ! may already be corrected. No new depth correction applied.':c.cmp&&!depthPlan(corrSet,holeInterval(hole))?'Invalid depth pattern. No depth correction applied.':''}</div>
+      <label><input type="checkbox" id="ccmp" ${c.cmpTok==='CMQ!'?'disabled':c.cmp?'checked':''}> Apply depth correction</label>
+      <div class="hint"><details><summary>Depth pattern help</summary>Interpolates and rounds individual faces. Include 1,0 for a linear ramp from the top. Otherwise the first offset applies from row 2.</details> ${c.cmpTok==='CMQ!'?'Legacy CMQ! may already be corrected. No new depth correction applied.':c.cmp&&!depthPlan(corrSet,holeInterval(hole))?'Invalid depth pattern. No depth correction applied.':''}</div>
       <div style="margin:4px 0"><button class="sm" id="cpatall">Apply pattern to all ticked surveys</button></div>
       <hr><b>Casing spiral</b>
       <div style="margin:4px 0"><button class="sm" id="cspiral">Spiral data…</button> <label><input type="checkbox" id="cspon" ${spiralOn ? 'checked' : ''}> apply spiral correction</label></div>
-      <div class="hint">GTL copies store spiral angles. Check the apply switch separately in each program.</div>
+      <div class="hint">Check spiral activation in each program.</div>
       <hr><div class="hint">Current text in the file (subheader line ${CORR_FIELD.idx + 1}): <code>${esc(corrString(c)) || '(none)'}</code></div>`;
     D.innerHTML = h;
     D.querySelector('#closeCorrections').onclick = () => { drawerOpen = false; drawer(); ($('extraTools').hidden ? $('btnTools') : $('btnCorrToggle')).focus(); };
@@ -959,7 +968,7 @@ if (typeof document !== 'undefined') (function () {
         <span class="seg" id="e_mode"><button data-m="readings" class="on">Readings</button><button data-m="prev">Change from previous</button><button data-m="orig">Change from original</button></span>
         <button class="sm" id="e_bias">Estimate bias shifts</button><button class="sm" id="e_factor">Factor…</button><button class="sm" id="e_switch">Switch columns…</button><button class="sm" id="e_undo">Undo edit</button>
       </div>
-      <div id="e_status" role="status"></div><div class="ed" id="ed"><div class="tbl" id="e_tbl"></div><div class="side"><div class="plots" id="e_plots"></div><details id="e_diag"><summary>Checksum diagnostics and histograms</summary><div id="e_hist" class="plots"></div><div class="rev" id="e_rev"></div></details></div></div>`;
+      <div id="e_status" role="status"></div><div class="ed" id="ed"><div class="tbl" id="e_tbl"></div><div class="side"><div class="plots" id="e_plots"></div><details id="e_diag"><summary>Checksum details</summary><div id="checksumStats"></div><div id="e_hist" class="plots"></div><div class="rev" id="e_rev"></div></details></div></div>`;
     const d = dialog('Readings and checksums', body, [{ label: 'Close' }], { wide: true, onclose: () => { redrawHook = null; hilite = -1; renderList(); render(); }, onkey: (e, dd) => {
       if (e.target.tagName === 'INPUT' && !(e.key === 'ArrowUp' || e.key === 'ArrowDown')) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); select(Math.min(n - 1, sel + 1), true); } else if (e.key === 'ArrowUp') { e.preventDefault(); select(Math.max(0, sel - 1), true); }
@@ -1007,7 +1016,10 @@ if (typeof document !== 'undefined') (function () {
         return '<b>' + 'AB'[c] + '</b> mean ' + r.st.mean.toFixed(1) + ', std ' + r.st.std.toFixed(1)
           + (alerts.length ? ' <span class="badc">' + alerts.join(', ') + '</span>' : '');
       });
-      d.q('#e_status').innerHTML = '<b>Raw checksums</b> (counts) &nbsp; ' + summary.join(' &nbsp; · &nbsp; ');
+      const alerts=rv.map((r,i)=>r.flags.length||!r.stdOk||!r.meanOk?
+        'AB'[i]+(r.flags.length?' · '+r.flags.length+' flagged':' · check sums'):'').filter(Boolean);
+      d.q('#e_status').innerHTML=alerts.length?'<span class="badc">'+alerts.join(' &nbsp; ')+'</span>':'';
+      d.q('#checksumStats').innerHTML = '<b>Raw checksums</b> (counts) &nbsp; ' + summary.join(' &nbsp; · &nbsp; ');
       d.q('#e_plots').innerHTML = checkPlot(hole, s, 0, sel) + checkPlot(hole, s, 1, sel);
       d.q('#e_hist').innerHTML = histPlot(hole, s, 0) + histPlot(hole, s, 1);
       const line = c => { const r = rv[c], nm = 'AB'[c]; return `<b>${nm}:</b> mean ${r.st.mean.toFixed(1)} <span class="${r.meanOk ? 'ok' : 'badc'}">${r.meanOk ? 'ok' : 'outside ±' + (50 * unitC(hole)).toFixed(0)}</span>, std ${r.st.std.toFixed(1)} <span class="${r.stdOk ? 'ok' : 'badc'}">${r.stdOk ? 'ok' : 'high (typical under ' + r.guideStd.toFixed(0) + ' counts = ' + r.guideMm.toFixed(2) + ' mm)'}</span><br>Worst jumps between neighbours: ${r.jumps.map(j => `<a data-go="${j.i}">#${j.i} to #${j.i + 1} (${j.jump > 0 ? '+' : ''}${j.jump})</a>`).join(', ')}<br>Far from the median: ${r.flags.length ? r.flags.map(i => `<a data-go="${i}">#${i + 1}</a>`).join(', ') : 'none'}`; };
@@ -1864,7 +1876,7 @@ if (typeof document !== 'undefined') (function () {
     if (fresh.length > 150 && !(await askConfirm('Open many logs?', `Open ${fresh.length} logs from “${links.logs.name}”? This can take a minute.`, 'Open'))) return;
     const notes = []; bulkLoad = fresh.length > 3;
     try { for (const x of fresh) { try { const f = await x.hd.getFile(), text = bytesToText(new Uint8Array(await f.arrayBuffer())), h = load(text, f.name, true); const L = logs[logs.length - 1]; if (h && L) { L.handle = x.hd; L.origText = text; L.linkPath = x.path; h.warnings.forEach(w => notes.push(f.name + ': ' + w)); } else notes.push(`${x.path}: not a GTILT-format log, skipped.`); } catch (e) { notes.push(`${x.path}: ${e.message}`); } } }
-    finally { if (bulkLoad) { bulkLoad = false; if (logs.length) activate(logs.length - 1); if (logs.length >= 4) setTimeout(siteOverview, 50); } }
+    finally { if (bulkLoad) { bulkLoad = false; if (logs.length) activate(logs.length - 1); if (logs.length >= 4 && document.body.classList.contains('tools-open')) setTimeout(siteOverview, 50); } }
     notes.unshift(`Opened ${fresh.length - notes.filter(n => /skipped|Could not/.test(n)).length} log(s) from “${links.logs.name}”. Saving writes straight back into that folder, and a copy of each original goes into its _openTILT_backup sub-folder first.`); banner(notes);
   }
   async function backupLog(L) { notify("Direct writes are disabled in this preview. Download a copy instead."); return false; }
@@ -2375,22 +2387,54 @@ if (typeof document !== 'undefined') (function () {
       label('to','Last year','<input ~ type="number" min="1000" max="9999" value="'+(span.at(-1)||'')+'">')+
       label('pick','Profile surveys','<select ~><option value="ticks">Ticked surveys</option><option value="year">Last per year</option><option value="month">Last per month</option><option value="all">All dated</option></select>')+
       label('legend','Profile legend','<select ~><option value="auto">Automatic</option><option value="all">Every date</option><option value="ends">First and last</option></select>')+'</div>'+
-      '<p>Profiles use the selected years. DT includes all eligible readings through the last year, including earlier history. Each log keeps its own baseline. Check headers and field notes before sharing.</p>'+
-      '<fieldset><legend>Instruments in open order</legend><div class="quick"><button id="pkg_all">Select all</button><button id="pkg_one">Current only</button></div>'+
-      '<div id="pkg_logs">'+list.map((L,i)=>'<label><input type="checkbox" value="'+i+'" '+(i===first?'checked':'')+'> '+esc(holeName(L.hole))+' · '+esc(L.fileName)+'</label>').join('')+'</div></fieldset>'+
-      '<details><summary>Saved templates</summary><p>Settings and header only, stored in this browser. Select instruments again when loading.</p><div class="quick">'+
+      '<p>Profiles use selected years. DT includes earlier history. Check headers before sharing.</p>'+
+      '<fieldset><legend>Boreholes · print order</legend><div class="quick" style="flex-wrap:wrap;gap:6px"><button id="pkg_all">Select all</button><button id="pkg_one">Current only</button><button id="pkg_none">Clear</button>'+
+      '<input type="search" id="pkg_filter" placeholder="Find borehole" aria-label="Filter boreholes"><span id="pkg_count" role="status"></span></div>'+
+      '<div id="pkg_logs">'+list.map((L,i)=>'<div class="batchRow"><span class="pos"></span><label><input type="checkbox" value="'+i+'" '+(i===first?'checked':'')+'> '+
+        esc(holeName(L.hole))+' · '+esc(L.fileName)+'</label><button class="sm" data-move="-1" aria-label="Move '+esc(holeName(L.hole))+' up">↑</button>'+
+        '<button class="sm" data-move="1" aria-label="Move '+esc(holeName(L.hole))+' down">↓</button></div>').join('')+'</div></fieldset>'+
+      '<details><summary>Saved templates</summary><p>Settings and header only, stored in this browser. Check the selection after loading.</p><div class="quick">'+
       '<select aria-label="Saved templates" id="pkg_templates"></select><button id="pkg_load">Load</button>'+
       '<input id="pkg_name" aria-label="Template name" maxlength="48" placeholder="New template name"><button id="pkg_save">Save new</button></div></details>'+
       '<div id="pkg_notes" role="status"></div>';
-    const d=dialog('Build monitoring package',form,[{label:'Close'},{label:'Annual comparison',onclick:()=>run('annual')},
+    const d=dialog('Batch plot',form,[{label:'Close'},{label:'Annual comparison',onclick:()=>run('annual')},
       {label:'Check selection',onclick:()=>run('check')},{label:'Preview figures',primary:true,onclick:()=>run('preview')}],{wide:true});
     const el=k=>d.q('#pkg_'+k);
-    const boxes=d.qa('#pkg_logs input');
+    const boxes=()=>d.qa('#pkg_logs input');
     const fields=['heading','start','axes','from','to','pick','legend'];
     el('axes').value=dir?'B':'A';
     const clear=()=>{d.say('');el('notes').textContent='';};
     d.el.addEventListener('input',clear);
-    for (const k of ['all','one']) el(k).onclick=()=>{boxes.forEach((b,i)=>b.checked=k==='all'||i===first);clear();};
+    function order(){
+      const rows=d.qa('.batchRow'), q=el('filter').value.trim().toLowerCase();
+      el('all').textContent=q?'Select matches':'Select all';
+      let n=0,hidden=0;
+      rows.forEach((r,i)=>{
+        const checked=r.querySelector('input').checked;
+        r.hidden=!r.querySelector('label').textContent.toLowerCase().includes(q);
+        if(checked&&r.hidden)hidden++;
+        r.querySelector('.pos').textContent=checked?++n:'';
+        const [up,down]=r.querySelectorAll('button');
+        up.disabled=!!q||i===0;down.disabled=!!q||i===rows.length-1;
+      });
+      el('count').textContent=n+' selected · '+(n*2*el('axes').value.length)+' pages'+(hidden?' · '+hidden+' hidden by filter':'');
+    }
+    for(const k of ['all','one','none']) el(k).onclick=()=>{
+      boxes().forEach(b=>b.checked=k==='all'?!b.closest('.batchRow').hidden:(k==='one'&&+b.value===first));clear();order();
+    };
+    el('logs').onclick=e=>{
+      const button=e.target.closest('button[data-move]');
+      if(!button||button.disabled)return;
+      const row=button.closest('.batchRow');
+      if(button.dataset.move==='-1')row.previousElementSibling.before(row);
+      else row.nextElementSibling.after(row);
+      clear();order();
+      (button.disabled?row.querySelector('input'):button).focus();
+    };
+    el('logs').onchange=order;
+    el('axes').onchange=order;
+    el('filter').oninput=order;
+    order();
     const settings=(annual=false)=>{
       const cfg={};
       for(const k of annual ? ['from','to'] : fields) {
@@ -2429,7 +2473,7 @@ if (typeof document !== 'undefined') (function () {
         const t=read().find(t=>t.name===el('templates').value);
         if(!t)throw Error('Select a saved template.');
         for(const k of fields)el(k).value=t.settings[k]??'';
-        clear();settings();d.say('Loaded. Review years and instruments.');
+        clear();order();settings();d.say('Loaded. Review years and instruments.');
       }catch(e){d.say(e.message);}
     };
     function run(action){
@@ -2438,7 +2482,7 @@ if (typeof document !== 'undefined') (function () {
         const annual=action==='annual';
         const cfg=settings(annual), items=[], errors=[];
         if(logs.length!==list.length||list.some((L,i)=>L!==logs[i]))throw Error('Open logs changed. Reopen the package.');
-        for(const b of boxes.filter(b=>b.checked)){
+        for(const b of boxes().filter(b=>b.checked)){
           const L=list[+b.value];
           try{items.push(packageLog(L,cfg,annual));}catch(e){errors.push(holeName(L.hole)+' · '+e.message);}
         }
@@ -2452,7 +2496,7 @@ if (typeof document !== 'undefined') (function () {
           return false;
         }
         const count=items.length*2*cfg.axes.length;
-        if(action==='check')d.say(count+' pages. Review the selection below.');
+        if(action==='check')d.say(count+' pages ready.');
         else {
           const pages=packagePages(items,cfg);
           reportPreview(pages,'<div id="figInfo"><strong>Monitoring package · '+count+' pages</strong> · '+esc(cfg.axes)+' · '+cfg.from+'–'+cfg.to+
@@ -3062,13 +3106,13 @@ if (typeof document !== 'undefined') (function () {
     if(atlas500(h))h.dtPrecision='classic';
     addLog(h,f.name);if(!quiet)banner(h.warnings);return h;
   }
-  async function openFiles(fs) { const notes = []; bulkLoad = fs.length > 3; try { for (const f of fs) { const h = await openFile(f, true); if (h) h.warnings.forEach(w => notes.push((fs.length > 1 ? f.name + ': ' : '') + w)); else notes.push(`${f.name}: could not be opened (${lastLoadErr || 'not a GTILT-format log'}), skipped.`); } } finally { if (bulkLoad) { bulkLoad = false; if (logs.length) activate(logs.length - 1); if (logs.length >= 4) setTimeout(siteOverview, 50); } } if (fs.length) banner(notes); }
+  async function openFiles(fs) { const notes = []; bulkLoad = fs.length > 3; try { for (const f of fs) { const h = await openFile(f, true); if (h) h.warnings.forEach(w => notes.push((fs.length > 1 ? f.name + ': ' : '') + w)); else notes.push(`${f.name}: could not be opened (${lastLoadErr || 'not a GTILT-format log'}), skipped.`); } } finally { if (bulkLoad) { bulkLoad = false; if (logs.length) activate(logs.length - 1); if (logs.length >= 4 && document.body.classList.contains('tools-open')) setTimeout(siteOverview, 50); } } if (fs.length) banner(notes); }
 
   /* ---------- wiring ---------- */
   $('btnOpen').onclick = () => $('fileGtl').click();
   $('fileGtl').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; const fld = fs.filter(f => /\.(rpp|csv|dat|txt)$/i.test(f.name)), gl = fs.filter(f => !fld.includes(f)); if (fld.length && (logs.length || gl.length)) { (async () => { if (gl.length) await openFiles(gl); handleFiles(fld); })(); } else if (fld.length) handleFiles(fld); else openFiles(fs); };
-  $('logtabs').addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const t = e.target.closest('.ltab'); if (!t || e.target.closest('[data-x],[data-nav]')) return; e.preventDefault(); if (+t.dataset.i !== li) activate(+t.dataset.i); setTimeout(() => { const n = $('logtabs').querySelector('.ltab.on'); if (n) n.focus(); }, 0); });
-  $('logtabs').addEventListener('click', e => { const x = e.target.closest('[data-x]'); if (x) { closeLog(+x.dataset.x); return; } const t = e.target.closest('.ltab'); if (t && +t.dataset.i !== li) activate(+t.dataset.i); });
+  $('logtabs').addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const t = e.target.closest('.ltab'); if (!t || e.target.closest('[data-x],[data-nav]')) return; e.preventDefault(); if (+t.dataset.i !== li) switchBorehole(+t.dataset.i, '#logtabs .ltab.on'); });
+  $('logtabs').addEventListener('click', e => { const x = e.target.closest('[data-x]'); if (x) { closeLog(+x.dataset.x); return; } const t = e.target.closest('.ltab'); if (t && +t.dataset.i !== li) switchBorehole(+t.dataset.i); });
   $('btnImport').onclick = () => $('fileCsv').click();
   $('fileCsv').onchange = e => { handleFiles([...e.target.files]); e.target.value = ''; };
   $('fileImp').onchange = e => { handleFiles([...e.target.files]); e.target.value = ''; };
@@ -3121,8 +3165,7 @@ if (typeof document !== 'undefined') (function () {
   for (const [id,type] of [['btnProfile','cd'],['btnDTPlot','dt']]) {
     $(id).onclick = () => {
       if (!hole || ptype === type) return;
-      $('ptype').value = type;
-      $('ptype').dispatchEvent(new Event('change', { bubbles: true }));
+      choosePlot(type,dir);
     };
   }
   $('btnDTTable').onclick = () => dtTableDialog(true);
@@ -3207,24 +3250,37 @@ if (typeof document !== 'undefined') (function () {
   $('colorSel').onchange = e => { prefs.colorMode = e.target.value; savePrefs(); if (hole) render(); };
   $('layoutSel').onchange = e => { prefs.layout = e.target.value; savePrefs(); if (hole) render(); };
   $('symSel').onchange = e => { prefs.symbols = e.target.value; savePrefs(); symSegSync(); if (hole) render(); };
-  $('ptype').onchange = async e => {
-    const next = e.target.value;
-    const edited = pendingRangeEdit();
-    if (edited) {
-      $('ptype').value = ptype;
-      if (next === ptype) return;
-      if (!await askConfirm('Unapplied depth ranges', 'Switching plots will discard the depth ranges you have not applied. Cancel to keep editing.', 'Discard and switch', true)) {
-        edited.focus();
-        return;
-      }
-      if (!edited.isConnected) return;
-      $('ptype').value = next;
+  function singleAxis(type){return ['cd','dt','sst','ap','rate'].includes(type);}
+  function syncPlotChoice(){
+    $('ptype').value=ptype+(dir && singleAxis(ptype)?':B':'');
+    for(const b of $('dirSeg').querySelectorAll('[data-d]')){
+      b.classList.toggle('on',+b.dataset.d===dir);
+      b.setAttribute('aria-pressed',String(+b.dataset.d===dir));
     }
-    ptype = next;
-    ghosts = [];
+  }
+  async function choosePlot(next,axis){
+    const edited=pendingRangeEdit();
+    if (edited) {
+      syncPlotChoice();
+      if(next===ptype && axis===dir)return;
+      if(!await askConfirm('Unapplied depth ranges','Switch plots and discard unapplied depth ranges?', 'Discard and switch',true)){
+        edited.focus();return;
+      }
+      if(!edited.isConnected)return;
+    }
+    ptype=next;
+    dir=axis;
+    ghosts=[];
     render();
+  }
+  $('ptype').onchange=e=>{
+    const [type,axis]=e.target.value.split(':');
+    choosePlot(type,singleAxis(type)?Number(axis==='B'):dir);
   };
-  $('dirSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; dir = +b.dataset.d; ghosts = []; $('dirSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); render(); };
+  $('dirSeg').onclick=e=>{
+    const b=e.target.closest('[data-d]');
+    if(b)choosePlot(ptype,+b.dataset.d);
+  };
   $('btnNth').onclick = () => { if (!hole) return; const n = Math.max(1, parseInt($('nth').value, 10) || 1), last = hole.surveys.length - 1; checked = new Set(hole.surveys.filter((_, i) => i % n === 0 || i === last)); renderList(); render(); };
   $('view').addEventListener('click', e => {
     const ax = e.target.closest('[data-axis]'); if (ax) { scalesDialog(ax.dataset.axis.replace(/^(cd|id|ap)(\d)$/, '$1$2')); return; }
@@ -3330,7 +3386,7 @@ if (typeof document !== 'undefined') (function () {
     const box=document.createElement('dialog')
     box.id='rawReview'
     box.setAttribute('aria-label','Raw SAAv review')
-    box.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 16px"><b>SAAv conversion preview</b><button type="button">Close review</button></div><iframe title="Raw logger screening" style="flex:1;width:100%;border:0"></iframe>'
+    box.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 16px"><b>Raw SAAv · research preview</b><button type="button">Close</button></div><iframe title="Raw logger screening" style="flex:1;width:100%;border:0"></iframe>'
     const frame=box.querySelector('iframe')
     const close=()=>{box.close();box.remove()}
     box.oncancel=e=>{e.preventDefault();close()}
@@ -3434,10 +3490,25 @@ if (typeof document !== 'undefined') (function () {
   /* Alt+Down / Alt+Up: next / previous open instrument in list order (the side list as shown, else tab order); wraps */
   /* one order for ‹ ›, Alt+↑/↓ and "n of N": the side list as shown (sorted, filtered), else the tab / opening order */
   function navOrder() { let order = useSideHoleList() ? [...$('hList').querySelectorAll('.hrow')].map(r => +r.dataset.i) : []; if (!order.includes(li)) order = logs.map((_, i) => i); return order; }
-  function hbNavUpdate() { const p = $('hbPos'); if (!p || li < 0) return; const o = navOrder(); p.textContent = `${o.indexOf(li) + 1} of ${o.length}`; p.title = useSideHoleList() && o.length < logs.length ? `${o.length} shown in the instrument list (filtered) of ${logs.length} open` : ''; }
-  function stepInstrument(dir) {
+  function hbNavUpdate() { const p = $('hbPos'); if (!p || li < 0) return; if ($('bhSelect')) {p.textContent=(li+1)+' / '+logs.length;return;} const o = navOrder(); p.textContent = `${o.indexOf(li) + 1} of ${o.length}`; p.title = useSideHoleList() && o.length < logs.length ? `${o.length} shown in the instrument list (filtered) of ${logs.length} open` : ''; }
+  // Direct navigation shares one draft guard. Report rendering uses activate separately.
+  async function switchBorehole(index, focus) {
+    const target=logs[index], previous=logs[li], field=pendingRangeEdit();
+    if ($('bhSelect')) $('bhSelect').value=String(li);
+    if (!target || previous===target) return false;
+    if (field) {
+      const discard=await askConfirm('Unapplied depth ranges',
+        'Switch boreholes and discard unapplied depth ranges?', 'Discard and switch', true);
+      if (!discard) { field.focus(); return false; }
+      if (!field.isConnected || previous!==logs[li] || logs[index]!==target) return false;
+    }
+    activate(index);
+    if (focus) document.querySelector(focus)?.focus({preventScroll:true});
+    return true;
+  }
+  async function stepInstrument(dir) {
     if (logs.length < 2) return; stash(); const order = navOrder(); if (order.length < 2) return;
-    const k = order.indexOf(li), i = order[((k + dir) % order.length + order.length) % order.length]; activate(i); $('status').textContent = `${holeName(logs[i].hole)} (${order.indexOf(i) + 1} of ${order.length})`;
+    const k = order.indexOf(li), i = order[((k + dir) % order.length + order.length) % order.length]; if (!await switchBorehole(i)) return; $('status').textContent = `${holeName(logs[i].hole)} (${order.indexOf(i) + 1} of ${order.length})`;
   }
   document.addEventListener('keydown', e => { if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return; const t = e.target; if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return; if (document.querySelector('.ov') || document.querySelector('.menu') || !hole || logs.length < 2) return; e.preventDefault(); stepInstrument(e.key === 'ArrowDown' ? 1 : -1); });
   document.addEventListener('keydown', e => { if ((e.key !== ']' && e.key !== '[') || e.ctrlKey || e.metaKey || e.altKey) return; const t = e.target; if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return; if (document.querySelector('.ov') || !hole) return; goNextAttention(e.key === ']' ? 1 : -1); });
@@ -3546,7 +3617,7 @@ if (typeof document !== 'undefined') (function () {
       d.q('#so_t').onclick = async e => {
         const th = e.target.closest('th[data-s]'); if (th) { const k = th.dataset.s; if (ovf.s === k) ovf.asc = !ovf.asc; else { ovf.s = k; ovf.asc = k === 'name'; } draw(); return; }
         const nx = e.target.closest('td.nx'); if (nx) { const r = rows[+nx.dataset.i]; const v = await askText('Survey interval', `How often is ${esc(r.name)} read, in days? Leave empty to use its typical spacing${r.di.interval && r.di.src === 'typical' ? ' (now ' + r.di.interval + ' d)' : ''}.`, (prefs.holes[r.name] || {}).interval || '', 'Save', true); if (v === null) return; const n = Math.round(parseFloat(String(v).replace(',', '.'))); setInterval_(r.L.hole, isFinite(n) && n > 0 ? n : 0); r.di = dueInfo(r.L.hole); draw(); return; }
-        const tr = e.target.closest('tr.r'); if (tr) { const i = +tr.dataset.i; d.close(); if (i !== li) activate(i); }
+        const tr = e.target.closest('tr.r'); if (tr) { const i = +tr.dataset.i; d.close(); if (i !== li) switchBorehole(i); }
       };
       d.q('#so_int').onclick = async () => { const v = await askText('Survey interval for all holes', 'Default days between surveys for every hole that has no interval of its own. Leave empty to use each hole’s typical spacing.', prefs.defInterval || '', 'Save', true); if (v === null) return; const n = Math.round(parseFloat(String(v).replace(',', '.'))); if (isFinite(n) && n > 0) prefs.defInterval = n; else delete prefs.defInterval; savePrefs(); rows.forEach(r => { r.di = dueInfo(r.L.hole); }); draw(); };
       d.q('#so_sheets').onclick = async () => { const idx = shown().map(r => r.i); if (!idx.length) return; if (idx.length > 30 && !(await askConfirm('Monitoring sheets', `Build ${idx.length} one-page sheets in one PDF? This can take a minute.`, 'Build'))) return; try { await sheetsPdf(idx, d); } catch (e) { d.say(e.message); } };
@@ -3756,9 +3827,9 @@ if (typeof document !== 'undefined') (function () {
   /* ---------- hole list (many instruments) ---------- */
   /* jump between holes that need attention: overdue, flagged, or a data check */
   function attention(L) { const st = calcStat(L), di = dueInfo(L.hole), r = []; if (qaShow(st.lv)) r.push('data check'); if (st.flagged) r.push('flagged'); if (di.state === 'overdue') r.push('overdue'); return r; }
-  function goNextAttention(dir) {
+  async function goNextAttention(dir) {
     if (logs.length < 2) { $('status').textContent = 'Open more than one log to jump between holes.'; return; } stash(); const n = logs.length;
-    for (let k = 1; k < n; k++) { const i = ((li + (dir || 1) * k) % n + n) % n, r = (() => { try { return attention(logs[i]); } catch (e) { return []; } })(); if (r.length) { activate(i); $('status').textContent = `${holeName(logs[i].hole)}: ${r.join(', ')}.`; return; } }
+    for (let k = 1; k < n; k++) { const i = ((li + (dir || 1) * k) % n + n) % n, r = (() => { try { return attention(logs[i]); } catch (e) { return []; } })(); if (r.length) { if (!await switchBorehole(i)) return; $('status').textContent = `${holeName(logs[i].hole)}: ${r.join(', ')}.`; return; } }
     $('status').textContent = 'No other hole is overdue, flagged or has a data check.';
   }
   let hScrolled = -2; const hfilt = { q: '', f: 'all', s: 'name', touched: false, shut: new Set() }; let hQueue = [], hTimer = null;
@@ -3785,8 +3856,8 @@ if (typeof document !== 'undefined') (function () {
     if (hScrolled !== li) { hScrolled = li; const on = box.querySelector('.hrow.on'); if (on) on.scrollIntoView({ block: 'nearest' }); }
     if (stale && !hTimer) { hQueue = logs.filter(L => !(L._st && L._st.key === statKey(L))); hTimer = setTimeout(function step() { const L = hQueue.shift(); if (L && logs.includes(L)) { try { calcStat(L); } catch (e) {} } if (hQueue.length) hTimer = setTimeout(step, 15); else { hTimer = null; holesList(); } }, 15); }
   }
-  $('hList').onclick = e => { const g = e.target.closest('.hgrp'); if (g) { const k = g.dataset.g; if (hfilt.shut.has(k)) hfilt.shut.delete(k); else hfilt.shut.add(k); holesList(); return; } const x = e.target.closest('[data-x]'); if (x) { e.stopPropagation(); closeLog(+x.dataset.x); return; } const r = e.target.closest('.hrow'); if (r && +r.dataset.i !== li) activate(+r.dataset.i); };
-  $('hList').onkeydown = e => { if (e.key !== 'Enter' && e.key !== ' ') return; const r = e.target.closest('.hrow'); if (!r || e.target.closest('[data-x]')) return; e.preventDefault(); if (+r.dataset.i !== li) activate(+r.dataset.i); setTimeout(() => { const n = $('hList').querySelector('.hrow.on'); if (n) n.focus(); }, 0); };
+  $('hList').onclick = e => { const g = e.target.closest('.hgrp'); if (g) { const k = g.dataset.g; if (hfilt.shut.has(k)) hfilt.shut.delete(k); else hfilt.shut.add(k); holesList(); return; } const x = e.target.closest('[data-x]'); if (x) { e.stopPropagation(); closeLog(+x.dataset.x); return; } const r = e.target.closest('.hrow'); if (r && +r.dataset.i !== li) switchBorehole(+r.dataset.i); };
+  $('hList').onkeydown = e => { if (e.key !== 'Enter' && e.key !== ' ') return; const r = e.target.closest('.hrow'); if (!r || e.target.closest('[data-x]')) return; e.preventDefault(); if (+r.dataset.i !== li) switchBorehole(+r.dataset.i, '#hList .hrow.on'); };
   /* navigation toggle (panel header and tab strip): real buttons, keyboard operable, does not re-render plots */
   document.addEventListener('click', e => { const b = e.target.closest('[data-nav]'); if (!b) return; e.stopPropagation(); e.preventDefault(); setNavMode(b.dataset.nav); }, true);
   addEventListener('resize', () => { clearTimeout(window.__hfR); window.__hfR = setTimeout(() => { if (logs.length >= 2) navApply(); }, 200); });
@@ -3794,7 +3865,7 @@ if (typeof document !== 'undefined') (function () {
   /* ---------- command search (Ctrl+K) ---------- */
   function commands() {
     const H = !!hole, c = (t, run, k, need) => ({ t, run, k: k || '', need }), clickId = id => () => $(id).click();
-    const setPt = v => () => { $('ptype').value = v; $('ptype').dispatchEvent(new Event('change', { bubbles: true })); };
+    const setPt = v => () => choosePlot(v,dir);
     const list = [
       c('Open log(s)…', clickId('btnOpen')), c('Linked folders (logs and field files)', linkDialog, 'onedrive folder link connect'), c('Update from field files folder', updateFromFieldFolder, 'new csv field onedrive'), c('Open all logs from linked folder', openLinkedFolder, 'onedrive folder'), c('Import RST CSV…', clickId('btnImport'), 'csv field'), c('Import SAA or legacy RPP…', clickId('fileImp'), 'rpp saa dat'), c('Update logs from a folder…', () => $('fileDir').click(), 'batch patch folder drop'), c('Save .gtl', clickId('btnSave'), '', 'hole'),
       c('Save project (.opentilt)', saveProject, '', 'hole'), c('Open project (.opentilt)…', () => $('fileProj').click()), 
@@ -3807,7 +3878,7 @@ if (typeof document !== 'undefined') (function () {
       c('Plot: cumulative + incremental', setPt('cd'), '', 'hole'), c('Plot: casing profile (AP)', setPt('ap'), '', 'hole'), c('Plot: resultant', setPt('res'), '', 'hole'), c('Plot: displacement vs time (DT)', setPt('dt'), '', 'hole'), c('Plot: shear strain vs time (SST)', setPt('sst'), '', 'hole'), c('Plot: rate vs time', setPt('rate'), '', 'hole'), c('Plot: plan view', setPt('xy'), '', 'hole'),
       c('Direction A', () => document.querySelector('#dirSeg [data-d="0"]').click(), '', 'hole'), c('Direction B', () => document.querySelector('#dirSeg [data-d="1"]').click(), '', 'hole'), c('Raw view', () => document.querySelector('#procSeg [data-p=raw]').click(), '', 'hole'), c('Corrected view', () => document.querySelector('#procSeg [data-p=corr]').click(), '', 'hole'),
       c('Focus mode', () => focusSet(!document.body.classList.contains('focus')), 'hide panels'), c('Advanced tools on/off', toggleAdv, 'simple toolbar'), c('Undo', undo), c('Redo', redo), c('Refresh', refreshAll, 'redraw'), c('Include notes when printing on/off', togglePrintBars, 'print corrected raw qa strip'), c('Average the ticked surveys into a new set', averageTicked, 'mean combine', 'hole'), c('Preferences…', prefsDialog, 'settings heading')];
-    logs.forEach((L, i) => { const r = regOf(L.hole), x = c('Go to hole: ' + holeName(L.hole), () => activate(i), 'switch open ' + L.fileName + ' ' + (r.slope || '') + ' ' + (r.line || '')); x.hole = true; x.n = holeName(L.hole); x.hk = (holeName(L.hole) + ' ' + L.fileName + ' ' + (r.slope || '') + ' ' + (r.line || '')).toLowerCase(); x.sub = [r.slope, r.line ? 'Line ' + r.line : ''].filter(Boolean).join(' · '); list.push(x); });
+    logs.forEach((L, i) => { const r = regOf(L.hole), x = c('Go to hole: ' + holeName(L.hole), () => switchBorehole(i), 'switch open ' + L.fileName + ' ' + (r.slope || '') + ' ' + (r.line || '')); x.hole = true; x.n = holeName(L.hole); x.hk = (holeName(L.hole) + ' ' + L.fileName + ' ' + (r.slope || '') + ' ' + (r.line || '')).toLowerCase(); x.sub = [r.slope, r.line ? 'Line ' + r.line : ''].filter(Boolean).join(' · '); list.push(x); });
     return list.filter(x => !x.need || H);
   }
   function palette(pre, holesOnly) {
